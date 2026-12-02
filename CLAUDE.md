@@ -82,6 +82,12 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
     - The Pairs grid shows **all conditions** by default, so every pair appears after auto-pair. Picking a condition (temperature and field) in the combo filters the grid and the average. When the included pairs span several conditions, the average is still calculated but the info line and status bar show a ⚠ warning, because pairs at opposite fields cancel. **Refresh plots** (next to Clear) re-runs `window.reprocess()`.
     - The Average tab's top two plots show every scan of each polarisation (not their average). The averages are overlaid in the third plot.
     - Panel widths: the left scroll area's minimum width comes from its contents' `minimumSizeHint()`, and the right card's from the tabs' minimum width. Hard-coded widths clipped buttons at 1280×720 and 1366×768.
+  - `msmapper/`: the MSMapper window (Processing › MSMapper), which runs the reciprocal space mapping program msmapper and analyses its volume. It follows mmg_toolbox's `examples/example_msmapper.ipynb` and uses `mmg_toolbox.diffraction.msmapper` for the bean, the i16 file correction and `update_msmapper_nexus`.
+    - `analysis.py` has **no Qt**: `Inputs.bean`, `check_scan`, `read_pixel_step`, `load_volume`, `analyse` (peak, cuts, fits, |Q|, 2θ) and `save_analysis`. Test analysis changes here first.
+    - Unlike the notebook, Q includes the 2π (`Q = 2π B·hkl`), so |Q| is in Å⁻¹ and 2θ is correct.
+    - `window.py` runs msmapper with `QProcess` (pixel step first, then the volume), so the GUI stays responsive and the log streams in. The beans and log are written next to the output in the processing folder. The executable is remembered in config key `msmapper_path`.
+    - `draw.py` holds the `draw_*(axes, result)` plot functions, listed in `draw.PLOTS`.
+    - `test_msmapper_window` runs a fake `msmapper` script that writes a synthetic volume, because the real program is only on `/dls_sw`.
   - `roi_editor.py`: `RoiEditor` dialog, a table of the config ROIs opened by ImagePlot's **ROIs…** button. ROIs have 9 values since mmg_toolbox 0.8 (`config.roi_params` pads old 6-value ones). `ImagePlot.roisChanged` refreshes `LinePlot.update_names`.
   - `editors.py` (Python editor, log viewer), `config_editor.py`, `visits.py` and `processing.py` (script/notebook templates from mmg_toolbox).
 

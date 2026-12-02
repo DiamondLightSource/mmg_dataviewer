@@ -337,3 +337,111 @@ def test_xmcd_visualiser(app, xas_experiment, config):
     window.browser.pairRequested.emit()
     assert len(window.pairs) == 3
     window.close()
+
+
+def make_msmapper_volume(filename: str):
+    """Write an msmapper output file: a Gaussian peak at (0, 0, 2) of a cubic a=4A cell, at 8 keV"""
+    import h5py
+    import numpy as np
+    h = np.linspace(-0.05, 0.05, 41)
+    k = np.linspace(-0.05, 0.05, 41)
+    l = np.linspace(1.95, 2.05, 41)
+    hh, kk, ll = np.meshgrid(h, k, l, indexing='ij')
+    peak = 1e13 * np.exp(-(hh ** 2 + kk ** 2 + (ll - 2) ** 2) / (2 * 0.01 ** 2))
+    volume = peak + np.random.default_rng(1).uniform(0.5, 1.5, hh.shape) * 1e8
+    with h5py.File(filename, 'w') as nx:
+        space = nx.create_group('processed/reciprocal_space')
+        space['h-axis'], space['k-axis'], space['l-axis'] = h, k, l
+        space['volume'], space['weight'] = volume, np.ones_like(volume)
+        entry = nx.create_group('entry0')
+        entry['scan_command'] = 'scan hkl [0, 0, 1.95] [0, 0, 2.05] [0, 0, 0.0025] pil 1'
+        entry['sample/name'] = 'test crystal'
+        entry['sample/unit_cell'] = [[4., 4., 4., 90., 90., 90.]]
+        entry['sample/beam/incident_energy'] = 8.
+        entry['instrument/temperature_controller/Tsample'] = 300.
+        detector = entry.create_group('instrument/pil')
+        detector.attrs['NX_class'] = 'NXdetector'
+        detector['module/fast_pixel_direction'] = 0.172
+        detector['transformations/origin_offset'] = 565.
+
+
+def test_msmapper_analysis(tmp_path):
+    """Peak, cuts, fits, |Q| and two-theta of a volume, and saving them back to the file"""
+    import h5py
+    from mmg_qt_dataviewer.msmapper import analysis as a
+
+    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    make_msmapper_volume(filename)
+    result = a.analyse(a.load_volume(filename))
+    assert result.is_peak
+    assert result.max_index == (20, 20, 20)
+    assert np.allclose(result.peak_position, [0, 0, 2])
+    assert set(result.fits) == {'h', 'k', 'l', 'q', 'tth'}
+    assert result.fits['l'].results()['center'] == pytest.approx(2, abs=1e-3)
+    # Q includes 2pi: |Q| = 2pi * 2 / 4A, and two-theta for d = 2A at 8 keV
+    assert result.fits['q'].results()['center'] == pytest.approx(np.pi, abs=0.01)
+    assert result.fits['tth'].results()['center'] == pytest.approx(45.59, abs=0.1)
+    assert result.image(0).shape == (41, 41)
+    assert len(result.fit_table()) == 5
+    a.save_analysis(result)
+    a.save_analysis(result)  # replaces the earlier analysis
+    with h5py.File(filename) as nx:
+        assert nx['analysis/l_axis/fit'].shape == (41,)
+        assert 'peak_fit' in nx['analysis']
+
+    bean = a.Inputs(region=a.parse_list('[1, 2, 3, 4]')).bean(['1.nxs'], 'out.nxs', step=[0.001, 0.002, 0.003])
+    assert bean['step'] == [0.001, 0.002, 0.003] and bean['region'] == [1, 2, 3, 4]
+    assert 'start' not in bean and 'thirdAxis' not in bean
+    assert a.Inputs(step=[0.01]).bean(['1.nxs'], 'out.nxs', step=[0.001])['step'] == [0.01]
+    with pytest.raises(ValueError):
+        a.Inputs().bean(['1.nxs'], 'out.nxs')
+    assert a.parse_list(' ') is None and a.parse_list('1 0 0') == [1., 0., 0.]
+    assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_workflows_msmapper.nxs'
+
+
+FAKE_MSMAPPER = '''
+import sys, json
+import numpy as np
+import h5py
+bean = json.load(open(sys.argv[sys.argv.index('-bean') + 1]))
+print('fake msmapper', bean['outputMode'])
+if bean['outputMode'] == 'Coords_HKL':
+    with h5py.File(bean['output'], 'w') as nx:
+        nx['processed/reciprocal_space/coordinates'] = [[0.001 * n, 0, 2] for n in range(len(bean['pixelIndexes']))]
+else:
+    make_msmapper_volume(bean['output'])
+'''
+
+
+def test_msmapper_window(app, experiment, config, tmp_path):
+    """Run a fake msmapper from the window: pixel step, then the volume, then the analysis"""
+    import sys
+    import inspect
+    from mmg_qt_dataviewer.msmapper import MsMapperWindow
+    from mmg_qt_dataviewer.processing import processing_menu
+
+    assert 'MSMapper' in processing_menu(None, config, lambda: experiment)
+    fake = tmp_path / 'msmapper'
+    fake.write_text(f"#!{sys.executable}\n{inspect.getsource(make_msmapper_volume)}\n{FAKE_MSMAPPER}")
+    fake.chmod(0o755)
+    window = MsMapperWindow(config, [1001, 1002], experiment)
+    window.correct.setChecked(False)  # the generated scans aren't i16 files
+    window.msmapper.setText(str(fake))
+    window.proc_dir.setText(str(tmp_path / 'processing'))
+    window.run()
+    for _ in range(5):  # pixel step, then the volume
+        if window.process is None:
+            break
+        assert window.process.waitForFinished(60000)
+        app.processEvents()
+    output = str(tmp_path / 'processing' / '1001-1002_workflows_msmapper.nxs')
+    assert os.path.isfile(output)
+    assert window.result is not None and window.result.is_peak, window.console.toPlainText()
+    assert window.result.volume.filename == output
+    assert 'Pixel step' in window.console.toPlainText()
+    assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_workflows_msmapper_bean.json'))
+    assert window.table.rowCount() == 5
+    assert window.plots['Cuts'].ax.get_lines()
+    window.log_scale['Images'].setChecked(True)
+    window.save_analysis()
+    window.close()
