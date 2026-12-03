@@ -13,7 +13,7 @@ from matplotlib.widgets import RectangleSelector
 from mmg_toolbox.utils.file_functions import get_scan_number, read_tiff
 from mmg_toolbox.fitting import multipeakfit
 from mmg_toolbox.fitting.models import PEAK_MODELS
-from .config import C, COLORMAPS, add_config_rois, roi_box
+from .config import C, COLORMAPS, add_config_rois, roi_box, roi_signal_names
 from .style import fit_to_screen, CURRENT
 from .common import PlotCanvas, show_window, select_hdf_files, tool_button
 
@@ -141,12 +141,11 @@ class LinePlot(QtWidgets.QWidget):
         )
 
     def update_names(self, x_name: str | None = None, y_name: str | None = None):
-        """Fill the axis choices with the scannables and config ROI totals, keeping the current axes by default"""
+        """Fill the axis choices with the scannables and config ROI signals, keeping the current axes by default"""
         if self.map is None:
             return
         # ROIs are added to the map by ImagePlot.add_config_rois as named expressions
-        roi_totals = [f"{roi[0]}_total" for roi in self.config.get(C.roi) or []]
-        names = list(self.map.scannables) + [n for n in roi_totals if n in self.map.alternate_names]
+        names = list(self.map.scannables) + [n for n in roi_signal_names(self.config) if n in self.map.alternate_names]
         for combo, name in [(self.x_axis, x_name), (self.y_axis, y_name)]:
             name = combo.currentText() if name is None else name
             combo.clear()

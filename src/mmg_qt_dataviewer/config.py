@@ -71,6 +71,15 @@ def roi_params(roi) -> tuple:
     return (*roi, False, None, None)[:9]
 
 
+# Scalar signals created for each ROI by mmg_toolbox's NexusScan, as in the tk viewer (not the *_box arrays)
+ROI_SIGNALS = ('total', 'max', 'min', 'mean', 'bkg', 'rmbkg')
+
+
+def roi_signal_names(config: dict) -> list[str]:
+    """Return the signal names for each config ROI, e.g. ['roi_total', 'roi_max', ...]"""
+    return [f"{roi[0]}_{signal}" for roi in config.get(C.roi) or [] for signal in ROI_SIGNALS]
+
+
 def add_config_rois(filename: str, hdf_map, config: dict) -> list[tuple]:
     """
     Add the config ROIs for detectors in this file to the hdfmap, creating names like 'roi_total'.

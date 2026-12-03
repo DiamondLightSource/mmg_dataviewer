@@ -170,7 +170,8 @@ def test_image_rois(app, experiment, config):
     line = LinePlot(config)
     line.update_files([filename], image.map)
     names = [line.y_axis.itemText(n) for n in range(line.y_axis.count())]
-    assert {'old_total', 'fixed_total', 'peak_total', 'roi5_total'} <= set(names)
+    assert {'old_total', 'fixed_total', 'peak_total', 'roi5_total', 'roi5_max', 'roi5_min', 'roi5_mean',
+            'roi5_bkg', 'roi5_rmbkg'} <= set(names)
     assert 'other_total' not in names
 
 

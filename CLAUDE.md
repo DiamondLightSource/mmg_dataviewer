@@ -92,7 +92,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 - Don't hard-code plot colours like black. Use `CURRENT['text']` or `CURRENT['muted']` so dark mode works.
 - Don't give toolbars `background: transparent` in QSS. matplotlib's icon engine then thinks it is in dark mode and draws invisible icons.
 - `widget.isVisible()` is False until the window is shown, so keep your own flag (e.g. `self.axis_list`). Use `setHidden()` only after a widget has a parent. Showing a parentless widget opens a separate window.
-- The y-axis names are `map.scannables` plus `f"{roi}_total"` for config ROIs only. Don't list every hdfmap `*_total` name.
+- The y-axis names are `map.scannables` plus `config.roi_signal_names(config)` (`{roi}_total`, `_max`, `_min`, `_mean`, `_bkg`, `_rmbkg`, as in tk) for config ROIs only. Don't list every hdfmap `*_total` name.
 - A word-wrapped `QLabel` isn't counted properly in its layout's minimum height, so a panel squeezed to its minimum (e.g. inside a `QSplitter`) lets widgets overlap. Set the minimum from the wrapped height in `resizeEvent`: `self.setMinimumHeight(self.layout().minimumHeightForWidth(self.width()))`, as `xmcd.scans.PairList` does.
 - Check layouts at small and large sizes, from 1280×720 and 1366×768 up to 2560×1440 and 3440×1440, in light and dark themes.
 
