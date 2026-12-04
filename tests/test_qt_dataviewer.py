@@ -425,7 +425,22 @@ else:
 '''
 
 
-def test_msmapper_window(app, experiment, config, tmp_path):
+@pytest.fixture
+def exec_path(tmp_path):
+    """A folder that can run scripts: tmp_path, or a temporary folder in tests/ if /tmp is mounted noexec"""
+    import pathlib
+    import tempfile
+    probe = tmp_path / 'probe.sh'
+    probe.write_text('#!/bin/sh\n')
+    probe.chmod(0o755)
+    if os.access(probe, os.X_OK):  # False on a noexec filesystem
+        yield tmp_path
+        return
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as folder:
+        yield pathlib.Path(folder)
+
+
+def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     """Run a fake msmapper from the window: pixel step, then the volume, then the analysis"""
     import sys
     import inspect
@@ -433,7 +448,7 @@ def test_msmapper_window(app, experiment, config, tmp_path):
     from mmg_qt_dataviewer.processing import processing_menu
 
     assert 'MSMapper' in processing_menu(None, config, lambda: experiment)
-    fake = tmp_path / 'msmapper'
+    fake = exec_path / 'msmapper'
     fake.write_text(f"#!{sys.executable}\n{inspect.getsource(make_msmapper_volume)}\n{FAKE_MSMAPPER}")
     fake.chmod(0o755)
     window = MsMapperWindow(config, [1001, 1002], experiment)
@@ -444,10 +459,10 @@ def test_msmapper_window(app, experiment, config, tmp_path):
     for _ in range(5):  # pixel step, then the volume
         if window.process is None:
             break
-        assert window.process.waitForFinished(60000)
+        assert window.process.waitForFinished(60000), window.console.toPlainText()
         app.processEvents()
     output = str(tmp_path / 'processing' / '1001-1002_workflows_msmapper.nxs')
-    assert os.path.isfile(output)
+    assert os.path.isfile(output), window.console.toPlainText()
     assert window.result is not None and window.result.is_peak, window.console.toPlainText()
     assert window.result.volume.filename == output
     assert 'Pixel step' in window.console.toPlainText()
