@@ -31,6 +31,7 @@ FIT_OPTIONS = dict(
     print_result=False,
     plot_result=False,
 )
+OUTPUT_FORMAT = '{scans}_workflows_msmapper.nxs'  # default output name; {scans} is 1234 or 1234-1240
 PIXEL_INDEXES = [[0, 0, 0], [1, 1, 1], [2, 2, 2]]  # plus the detector centre, to find the hkl step per pixel
 MAX_CENTRE_DIFFERENCE = 0.3  # largest |hkl| difference between the detector centre and the scan's hkl
 RECIPROCAL_SPACE = '/processed/reciprocal_space'
@@ -58,13 +59,23 @@ def corrected_path(processing_dir: str, filename: str) -> str:
     return os.path.join(processing_dir, f"{name}_corrected.nxs")
 
 
-def output_path(processing_dir: str, scan_numbers: list[int]) -> str:
-    """Name of the msmapper output file, e.g. 1234_workflows_msmapper.nxs or 1234-1240_..."""
-    if len(scan_numbers) == 1:
-        name = f"{scan_numbers[0]}"
-    else:
-        name = f"{scan_numbers[0]}-{scan_numbers[-1]}"
-    return os.path.join(processing_dir, f"{name}_workflows_msmapper.nxs")
+def output_path(processing_dir: str, scan_numbers: list[int], fmt: str = OUTPUT_FORMAT) -> str:
+    """
+    Name of the msmapper output file from a format like OUTPUT_FORMAT, e.g. 1234_workflows_msmapper.nxs
+    The format can use {scans} (1234 or 1234-1240), {first} and {last}.
+    """
+    first, last = scan_numbers[0], scan_numbers[-1]
+    scans = f"{first}" if len(scan_numbers) == 1 else f"{first}-{last}"
+    try:
+        name = fmt.format(scans=scans, first=first, last=last)
+    except (KeyError, IndexError, ValueError) as e:
+        raise ValueError(f"Bad msmapper output format '{fmt}' (use {{scans}}, {{first}} or {{last}}): {e}")
+    return os.path.join(processing_dir, name)
+
+
+def step_text(names: list[str], step: list[float]) -> str:
+    """e.g. 'dh, dk, dl = (0.002, 0.002, 0.002)'"""
+    return f"{', '.join('d' + n for n in names)} = ({', '.join(f'{s:.3g}' for s in step)})"
 
 
 @dataclass
@@ -255,6 +266,11 @@ class Volume:
         return self.axis_names == ['h', 'k', 'l']
 
     @property
+    def step(self) -> list[float]:
+        """Voxel size along each axis"""
+        return [float(axis[1] - axis[0]) if axis.size > 1 else 0. for axis in self.axes]
+
+    @property
     def title(self) -> str:
         command = self.scan_command if len(self.scan_command) <= 50 else \
             f"{self.scan_command[:25]}...{self.scan_command[-25:]}"
@@ -350,6 +366,7 @@ class Analysis:
             f"Crystal: {v.crystal}, T = {v.temperature:.3g} K, E = {v.energy:.4g} keV",
             f"Scan command: {v.scan_command}",
             f"Volume shape: {v.volume.shape}",
+            f"Step (voxel size): {step_text(v.axis_names, v.step)}",
             *(f"{name}-axis: {axis.min():.4g} to {axis.max():.4g} ({axis.size} points)"
               for name, axis in zip(v.axis_names, v.axes)),
             f"Normalised by the solid angle of each pixel: {v.solid_angle:.4g} sr",

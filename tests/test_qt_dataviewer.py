@@ -397,6 +397,11 @@ def test_msmapper_analysis(tmp_path):
         a.Inputs().bean(['1.nxs'], 'out.nxs')
     assert a.parse_list(' ') is None and a.parse_list('1 0 0') == [1., 0., 0.]
     assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_workflows_msmapper.nxs'
+    assert a.output_path('/p', [5], '{first}_{last}_{scans}.nxs') == '/p/5_5_5.nxs'
+    with pytest.raises(ValueError):
+        a.output_path('/p', [5], '{scan}.nxs')
+    assert np.allclose(result.volume.step, 0.0025)  # make_msmapper_volume: 41 points over 0.1 r.l.u.
+    assert 'Step (voxel size): dh, dk, dl = (0.0025, 0.0025, 0.0025)' in result.summary()
 
     # voxel indexes -> Cartesian Q, for the 3D isosurface
     v = result.volume
@@ -455,6 +460,13 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     window.correct.setChecked(False)  # the generated scans aren't i16 files
     window.msmapper.setText(str(fake))
     window.proc_dir.setText(str(tmp_path / 'processing'))
+    questions = []
+    window.ask = lambda question, action: questions.append(action) or answer
+    answer = False  # don't create the missing processing folder
+    window.run()
+    assert questions == ['Create folder'] and window.process is None
+    assert not os.path.exists(tmp_path / 'processing')
+    answer = True
     window.run()
     for _ in range(5):  # pixel step, then the volume
         if window.process is None:
@@ -468,6 +480,11 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert 'Pixel step' in window.console.toPlainText()
     assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_workflows_msmapper_bean.json'))
     assert window.table.rowCount() == 5
+    assert window.step_label.text().startswith('Step: dh, dk, dl = (') and 'pixel step' in window.step_label.text()
+    questions.clear()
+    answer = False  # don't overwrite the output
+    window.run()
+    assert questions == ['Overwrite'] and window.process is None
     assert window.plots['Cuts'].ax.get_lines()
     window.log_scale['Images'].setChecked(True)
     window.save_analysis()

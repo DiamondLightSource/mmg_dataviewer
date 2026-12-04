@@ -24,12 +24,11 @@ from mmg_toolbox.utils.file_functions import get_scan_number
 from ..config import C
 from ..common import (add_menus, show_window, button, tool_button, select_folder, monospace, PlotCanvas, popout,
                       run_safely)
-from ..style import card, form, row, scrollable, fit_to_screen
+from ..style import card, form, row, scrollable, fit_to_screen, heading
 from ..multi_scan import ScanRange
 from . import analysis as a
 from . import draw, view3d
 
-MSMAPPER_PATH = 'msmapper_path'  # config key remembering the msmapper executable
 LOG_PLOTS = ('Images', 'Q')  # plots with a log-intensity option
 
 
@@ -59,10 +58,11 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                     'fixing common problems in i16 files, and map the copies')
 
         # msmapper
-        self.msmapper = QtWidgets.QLineEdit(config.get(MSMAPPER_PATH) or a.default_msmapper(),
+        self.msmapper = QtWidgets.QLineEdit(config.get(C.msmapper_path) or a.default_msmapper(),
                                             placeholderText='msmapper executable')
         self.output = QtWidgets.QLineEdit(
-            placeholderText='automatic: {scans}_workflows_msmapper.nxs in the processing folder')
+            placeholderText=f"automatic: {self.output_format()} in the processing folder",
+            toolTip='Blank for the automatic name, set in the Config Editor (MSMapper › Output file)')
 
         # Options (the notebook's parameters)
         self.output_mode = QtWidgets.QComboBox()
@@ -108,12 +108,18 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         self.table.setHorizontalHeaderLabels(['Fit', 'Amplitude', 'Centre', 'FWHM', 'Background'])
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.table.verticalHeader().hide()
+        self.step_label = heading('Step: run msmapper or load a result', 1.15)  # the voxel size used
+        self.step_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         summary = QtWidgets.QSplitter(Qt.Vertical, childrenCollapsible=False)
         summary.addWidget(self.summary)
         summary.addWidget(self.table)
         summary.setSizes([3, 1])
+        summary_tab = QtWidgets.QWidget()
+        summary_layout = QtWidgets.QVBoxLayout(summary_tab)
+        summary_layout.addWidget(self.step_label)
+        summary_layout.addWidget(summary)
         self.tabs = QtWidgets.QTabWidget()
-        self.tabs.addTab(summary, 'Summary')
+        self.tabs.addTab(summary_tab, 'Summary')
         self.plots: dict[str, PlotCanvas] = {}
         self.log_scale: dict[str, QtWidgets.QCheckBox] = {}
         for name, (_, naxes) in draw.PLOTS.items():
@@ -181,7 +187,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         left = QtWidgets.QSplitter(Qt.Vertical, childrenCollapsible=False)
         left.addWidget(inputs_scroll)
         left.addWidget(card(self.console, title='Log'))
-        left.setSizes([3, 1])
+        left.setStretchFactor(0, 1)  # the inputs get any extra height, not the log
         right = card(self.tabs, layout=row(
             None,
             button('Save analysis to NeXus', self.save_analysis, self),
@@ -211,8 +217,13 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage('Choose scans, then Run msmapper')
         fit_to_screen(self, 1800, 1100)
         main.setSizes([inputs_scroll.minimumWidth() + 40, self.width()])
+        log_height = max(160, self.height() // 6)
+        left.setSizes([self.height() - log_height, log_height])
 
     """Inputs"""
+
+    def output_format(self) -> str:
+        return self.config.get(C.msmapper_output) or a.OUTPUT_FORMAT
 
     def scan_files(self) -> list[str]:
         numbers = self.range.scan_numbers()
@@ -296,9 +307,20 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         proc_dir = self.proc_dir.text().strip()
         if not proc_dir:
             raise ValueError('Choose a processing folder')
+        if not os.path.isdir(proc_dir) and not self.ask(
+                f"The processing folder doesn't exist:\n{proc_dir}\n\nCreate it?", 'Create folder'):
+            self.statusBar().showMessage('Stopped: the processing folder does not exist')
+            return
+        output = self.output.text().strip() or a.output_path(
+            proc_dir, [get_scan_number(f) for f in files], self.output_format())
+        if os.path.exists(output) and not self.ask(
+                f"The output file already exists:\n{output}\n\nOverwrite it?", 'Overwrite'):
+            self.statusBar().showMessage('Stopped: the output file already exists')
+            return
         os.makedirs(proc_dir, exist_ok=True)
-        self.config[MSMAPPER_PATH] = program
-        output = self.output.text().strip() or a.output_path(proc_dir, [get_scan_number(f) for f in files])
+        os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+        self.config[C.msmapper_path] = program
+        self.step_label.setText('Step: run msmapper or load a result')
         stem = os.path.splitext(output)[0]
         self.console.clear()
         self.log_file = stem + '.log'
@@ -321,6 +343,14 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         else:
             self._run_volume(None)
 
+    def ask(self, question: str, action: str) -> bool:
+        """Ask before doing something: True if the user clicks the action button"""
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Warning, 'MSMapper', question, parent=self)
+        yes = box.addButton(action, QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.exec()
+        return box.clickedButton() is yes
+
     def _pixel_step_done(self, coords: str, pixels: list[list[int]]):
         step = a.read_pixel_step(coords, pixels, self.check.hkl if self.check else None)
         self.log(step.text)
@@ -338,7 +368,10 @@ class MsMapperWindow(QtWidgets.QMainWindow):
     def _run_volume(self, pixel_step: list[float] | None):
         job = self._job
         bean = job['inputs'].bean(job['files'], job['output'], pixel_step)
-        self.log('\nCreating the reciprocal space volume')
+        job['step_source'] = 'entered in Options' if job['inputs'].step else 'the pixel step from msmapper'
+        step = f"({', '.join(f'{s:.3g}' for s in bean['step'])})"
+        self.step_label.setText(f"Step: {step}  ({job['step_source']})")
+        self.log(f"\nCreating the reciprocal space volume, step {step} ({job['step_source']})")
         self._start(bean, job['stem'] + '_bean.json', lambda: self.load(job['output']), 'Running msmapper…')
 
     def _start(self, bean: dict, bean_file: str, then, message: str):
@@ -419,6 +452,9 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         if result.fits:
             text += f"\n\n{result.fit_text()}"
         self.summary.setPlainText(text)
+        v = result.volume
+        source = self._job.get('output') == v.filename and self._job.get('step_source') or 'from the volume axes'
+        self.step_label.setText(f"Step: {a.step_text(v.axis_names, v.step)}  ({source})")
         rows = result.fit_table()
         self.table.setRowCount(len(rows))
         for n, values in enumerate(rows):
