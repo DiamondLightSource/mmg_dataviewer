@@ -396,6 +396,11 @@ def test_msmapper_analysis(tmp_path):
     with pytest.raises(ValueError):
         a.Inputs().bean(['1.nxs'], 'out.nxs')
     assert a.parse_list(' ') is None and a.parse_list('1 0 0') == [1., 0., 0.]
+    assert a.parse_parameters(' ') is None
+    assert a.parse_parameters('p1_center=2, bkg_slope = 0;') == {'p1_center': 2., 'bkg_slope': 0.}
+    for bad in ('p1_center', 'p1_center=two', '=2'):
+        with pytest.raises(ValueError):
+            a.parse_parameters(bad)
     assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_workflows_msmapper.nxs'
     assert a.output_path('/p', [5], '{first}_{last}_{scans}.nxs') == '/p/5_5_5.nxs'
     with pytest.raises(ValueError):
@@ -506,6 +511,26 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_workflows_msmapper_bean.json'))
     assert window.table.rowCount() == 5
     assert window.step_label.text().startswith('Step: dh, dk, dl = (') and 'pixel step' in window.step_label.text()
+    # multipeakfit options: make_msmapper_volume's peak is a Gaussian with sigma 0.01
+    window.n_peaks.setValue(1)
+    window.peak_model.setCurrentText('gaussian')
+    window.background_model.setCurrentText('linear')
+    window.fit_method.setCurrentIndex(window.fit_method.findData('nelder'))
+    window.fix_parameters.setText('p1_sigma=0.01')
+    window.reanalyse()
+    options = window.result.fit_options
+    assert (options['npeaks'], options['model'], options['background'], options['method']) == \
+           (1, 'gaussian', 'linear', 'nelder')
+    assert options['fix_parameters'] == {'p1_sigma': 0.01} and options['initial_parameters'] is None
+    assert window.result.fits['l'].results()['p1_sigma'] == pytest.approx(0.01)
+    assert window.table.rowCount() == 5
+    window.peak_power.setText('strong')
+    with pytest.raises(ValueError, match='Peak power'):
+        window.reanalyse()
+    window.peak_power.clear()
+    window.fit.setChecked(False)
+    assert not window.peak_model.isEnabled()
+    window.fit.setChecked(True)
     questions.clear()
     answer = False  # don't overwrite the output
     window.run()

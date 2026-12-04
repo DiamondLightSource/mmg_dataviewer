@@ -19,18 +19,21 @@ from mmg_toolbox.utils.xray_utils import photon_wavelength
 
 OUTPUT_MODES = ['Volume_HKL', 'Volume_Q']
 SPLITTERS = ['nearest', 'gaussian', 'negexp', 'inverse']
-FIT_OPTIONS = dict(
+FIT_OPTIONS = dict(  # keyword arguments of mmg_toolbox.fitting.multipeakfit
     npeaks=None,
     min_peak_power=None,
     peak_distance_idx=10,
-    model='pVoight',
-    background='slope',
+    model='pvoight',
+    background='linear',
     initial_parameters=None,
     fix_parameters=None,
     method='leastsq',
+    remove_peaks=True,
     print_result=False,
     plot_result=False,
 )
+FIT_PARAMETER_NAMES = ('p1_amplitude, p1_center, p1_sigma, p1_fraction (pvoight only); '
+                       'bkg_slope, bkg_intercept (linear) or bkg_amplitude, bkg_decay (exponential)')
 OUTPUT_FORMAT = '{scans}_workflows_msmapper.nxs'  # default output name; {scans} is 1234 or 1234-1240
 PIXEL_INDEXES = [[0, 0, 0], [1, 1, 1], [2, 2, 2]]  # plus the detector centre, to find the hkl step per pixel
 MAX_CENTRE_DIFFERENCE = 0.3  # largest |hkl| difference between the detector centre and the scan's hkl
@@ -52,6 +55,22 @@ def parse_list(text) -> list[float] | None:
     if not text or text.lower() == 'none':
         return None
     return [float(value) for value in text.replace(',', ' ').split()]
+
+
+def parse_parameters(text: str) -> dict[str, float] | None:
+    """Fit parameters typed as 'p1_center=2.0, bkg_slope=0', or None if blank"""
+    parameters = {}
+    for item in text.replace(';', ',').split(','):
+        if not item.strip():
+            continue
+        name, sep, value = item.partition('=')
+        try:
+            if not sep or not name.strip():
+                raise ValueError
+            parameters[name.strip()] = float(value)
+        except ValueError:
+            raise ValueError(f"'{item.strip()}' should be name=value, e.g. p1_center=2.0")
+    return parameters or None
 
 
 def corrected_path(processing_dir: str, filename: str) -> str:

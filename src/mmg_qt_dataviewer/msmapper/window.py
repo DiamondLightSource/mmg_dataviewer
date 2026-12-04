@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt, QProcess
 from PySide6.QtGui import QTextCursor
 
 from mmg_toolbox.diffraction import msmapper
+from mmg_toolbox.fitting.models import PEAK_MODELS, BACKGROUND_MODELS, METHODS
 from mmg_toolbox.utils.env_functions import get_processing_directory, scan_number_mapping
 from mmg_toolbox.utils.file_functions import get_scan_number
 from ..config import C
@@ -96,6 +97,38 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                                               toolTip='Voxels either side of the peak summed in the cuts and images')
         self.fit = QtWidgets.QCheckBox('Fit peaks', checked=True)
         self.solid_angle = QtWidgets.QCheckBox('Normalise by pixel solid angle', checked=True)
+        # mmg_toolbox.fitting.multipeakfit options, used for every fit (the h, k, l cuts, |Q| and two-theta)
+        options = a.FIT_OPTIONS
+        self.n_peaks = QtWidgets.QSpinBox(minimum=0, maximum=10, value=options['npeaks'] or 0, specialValueText='auto',
+                                          toolTip='Number of peaks to fit; auto finds them with a peak search')
+        self.peak_power = QtWidgets.QLineEdit(
+            placeholderText='auto', toolTip='Peak search: only peaks with more power than this. '
+                                            'Auto compares against the standard deviation of the data')
+        self.peak_distance = QtWidgets.QSpinBox(minimum=1, maximum=1000, value=options['peak_distance_idx'],
+                                                toolTip='Peak search: maxima closer than this many points are one peak')
+        self.peak_model = QtWidgets.QComboBox(toolTip='Peak shape')
+        self.peak_model.addItems(list(PEAK_MODELS))
+        self.peak_model.setCurrentText(options['model'])
+        self.background_model = QtWidgets.QComboBox(toolTip='Background shape')
+        self.background_model.addItems(list(BACKGROUND_MODELS))
+        self.background_model.setCurrentText(options['background'])
+        self.fit_method = QtWidgets.QComboBox(  # long names: don't widen the panel
+            toolTip='lmfit minimisation method', minimumContentsLength=12,
+            sizeAdjustPolicy=QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for key, name in METHODS.items():
+            self.fit_method.addItem(f"{name} ({key})", key)
+        self.fit_method.setCurrentIndex(self.fit_method.findData(options['method']))
+        names = f"Parameter names: {a.FIT_PARAMETER_NAMES}. Applies to every fit: h, k, l, |Q| and two-theta"
+        self.initial_parameters = QtWidgets.QLineEdit(
+            placeholderText='e.g. p1_sigma=0.01', toolTip=f"Starting values, as name=value, ...\n{names}")
+        self.fix_parameters = QtWidgets.QLineEdit(
+            placeholderText='e.g. p1_fraction=0.5', toolTip=f"Values held fixed in the fit, as name=value, ...\n{names}")
+        self.remove_peaks = QtWidgets.QCheckBox(
+            'Remove insignificant peaks', checked=options['remove_peaks'],
+            toolTip='Remove peaks consistent with zero, then fit again')
+        self.fit_widgets = [self.n_peaks, self.peak_power, self.peak_distance, self.peak_model, self.background_model,
+                            self.fit_method, self.initial_parameters, self.fix_parameters, self.remove_peaks]
+        self.fit.toggled.connect(lambda on: [widget.setEnabled(on) for widget in self.fit_widgets])
 
         self.run_button = button('Run msmapper', self.run, self, primary=True)
         self.stop_button = button('Stop', self.stop, self)
@@ -177,9 +210,17 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             ('Monitor', self.normalisation),
             ('', row(self.polarisation, self.reduce_box, None)),
         ), title='Options'))
+        def muted(text):
+            return QtWidgets.QLabel(text, objectName='muted')
         layout.addWidget(card(layout=form(
             ('Window', row(self.window_size, self.fit, None)),
             ('', self.solid_angle),
+            ('Peaks', row(self.n_peaks, muted('distance'), self.peak_distance, muted('power'), self.peak_power)),
+            ('Model', row(self.peak_model, muted('background'), self.background_model, None)),
+            ('Method', self.fit_method),
+            ('Initial', self.initial_parameters),
+            ('Fixed', self.fix_parameters),
+            ('', self.remove_peaks),
         ), title='Analysis'))
         layout.addLayout(row(self.run_button, self.stop_button, None,
                              button('Load result…', self.choose_result, self),
@@ -263,6 +304,26 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             reduce_box=self.reduce_box.isChecked(),
             normalisation=self.normalisation.text().strip(),
         )
+
+    def fit_options(self) -> dict:
+        """The multipeakfit options, raising ValueError for any that can't be read"""
+        power = self.peak_power.text().strip()
+        try:
+            power = float(power) if power else None
+        except ValueError:
+            raise ValueError(f"Peak power '{power}' should be a number, or blank for automatic")
+        return {
+            **a.FIT_OPTIONS,
+            'npeaks': self.n_peaks.value() or None,
+            'min_peak_power': power,
+            'peak_distance_idx': self.peak_distance.value(),
+            'model': self.peak_model.currentText(),
+            'background': self.background_model.currentText(),
+            'method': self.fit_method.currentData(),
+            'initial_parameters': a.parse_parameters(self.initial_parameters.text()),
+            'fix_parameters': a.parse_parameters(self.fix_parameters.text()),
+            'remove_peaks': self.remove_peaks.isChecked(),
+        }
 
     def check_scans(self, files: list[str] | None = None) -> a.ScanCheck:
         """Check the hkl, detector, UB matrix and NXtransformations of the first scan"""
@@ -436,12 +497,14 @@ class MsMapperWindow(QtWidgets.QMainWindow):
 
     def load(self, filename: str):
         """Load an msmapper volume, find the peak and fit the cuts"""
+        fit_options = self.fit_options()  # check the options before the slow part
         self.statusBar().showMessage(f"Analysing {filename}…")
         QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
         QtWidgets.QApplication.processEvents()
         try:
             volume = a.load_volume(filename, self.solid_angle.isChecked())
-            self.result = a.analyse(volume, window_size=self.window_size.value(), fit=self.fit.isChecked())
+            self.result = a.analyse(volume, fit_options, window_size=self.window_size.value(),
+                                    fit=self.fit.isChecked())
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         if os.path.isfile(filename):
