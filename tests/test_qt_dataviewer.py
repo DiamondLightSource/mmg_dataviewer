@@ -415,6 +415,31 @@ def test_msmapper_analysis(tmp_path):
     assert levels == sorted(levels, reverse=True) and levels[0] == pytest.approx(0.5 * v.volume.max())
     assert a.default_step((41, 41, 41)) == 1 and a.default_step((300, 300, 300), 2_000_000) == 3
 
+    # slices through the volume
+    assert a.slice_range(41, 20, 1) == slice(20, 21) and a.slice_range(41, 20, 3) == slice(19, 22)
+    assert a.slice_range(41, 0, 5) == slice(0, 5) and a.slice_range(41, 40, 5) == slice(36, 41)
+    assert a.slice_range(10, 5, 100) == slice(0, 10)
+    s = a.volume_slice(result, 2, 20)  # l = 2, through the peak
+    assert s.image.shape == s.x.shape == s.y.shape == (41, 41)
+    assert np.allclose(s.image, v.volume[:, :, 20]) and s.title == 'l = 2'
+    assert np.unravel_index(s.image.argmax(), s.image.shape) == (20, 20)
+    s3 = a.volume_slice(result, 0, 20, width=3)
+    assert np.allclose(s3.image, v.volume[19:22].sum(axis=0)) and '3 slices summed' in s3.title
+    sq = a.volume_slice(result, 2, 20, q=True)  # cubic a=4: Qx = 2pi/4 h
+    assert np.allclose(sq.x[:, 0], 2 * np.pi / 4 * v.axes[0]) and sq.xlabel.startswith('Q$_x$')
+    assert sq.position == 'Qz = 3.142 Å⁻¹' and 'not a plane' not in sq.title
+
+    # non-orthogonal cells: Q = B.hkl (Busing & Levy), so |a*| = |b*| = 4pi / (sqrt(3) a) for hexagonal
+    import dataclasses
+    hexagonal = dataclasses.replace(v, unit_cell=np.array([3., 3., 5., 90., 90., 120.]))
+    astar, bstar, cstar = a.q_matrix(hexagonal)
+    assert np.linalg.norm(astar) == pytest.approx(4 * np.pi / (np.sqrt(3) * 3))
+    assert np.linalg.norm(bstar) == pytest.approx(np.linalg.norm(astar))
+    assert np.allclose(cstar, [0, 0, 2 * np.pi / 5]) and astar[1] == astar[2] == 0
+    hex_result = a.analyse(hexagonal, fit=False)
+    assert 'not a plane' not in a.volume_slice(hex_result, 2, 20, q=True).title  # constant l is constant Qz
+    assert 'not a plane of constant Qx' in a.volume_slice(hex_result, 0, 20, q=True).title
+
 
 FAKE_MSMAPPER = '''
 import sys, json
@@ -487,6 +512,33 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert questions == ['Overwrite'] and window.process is None
     assert window.plots['Cuts'].ax.get_lines()
     window.log_scale['Images'].setChecked(True)
+    slices = window.slices
+    assert slices.axis.currentText() == 'l' and slices.index.value() == 20  # starts at the peak
+    assert slices.coordinates.currentText() == 'HKL' and slices.plot.ax.collections
+    slices.coordinates.setCurrentIndex(1)  # Q
+    assert [slices.axis.itemText(i) for i in range(3)] == ['Qx', 'Qy', 'Qz']
+    assert slices.value.text() == 'Qz = 3.142 Å⁻¹'
+    slices.axis.setCurrentIndex(0)
+    slices.n_sum.setValue(41)  # the whole volume: the slider can only be in the middle
+    assert (slices.slider.minimum(), slices.slider.maximum(), slices.index.value()) == (20, 20, 20)
+    slices.n_sum.setValue(5)
+    assert (slices.slider.minimum(), slices.slider.maximum()) == (2, 38)
+    slices.n_sum.setValue(3)
+    slices.colormap.setCurrentText('Greys')
+    slices.vmin.setText('1e8')
+    slices.log.setChecked(True)
+    slices.slider.setValue(5)
+    assert slices.index.value() == 5 and not slices.error.text()
+    assert slices.plot.ax.get_xlabel().startswith('Q$_y$') and '3 slices summed' in slices.plot.ax.get_title()
+    slices.vmax.setText('lots')
+    slices.redraw()
+    assert 'should be a number' in slices.error.text()
+    slices.coordinates.setCurrentIndex(0)  # still redraws, with an automatic maximum
+    assert slices.axis.currentText() == 'h' and slices.value.text().startswith('h = ')
+    assert slices.plot.ax.get_xlabel().startswith('k-axis') and 'should be a number' in slices.error.text()
+    slices.vmax.clear()
+    slices.redraw()
+    assert not slices.error.text()
     window.save_analysis()
     window.tabs.setCurrentWidget(window.tab3d)  # the 3D view, or the install hint without pyqtgraph
     app.processEvents()

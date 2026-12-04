@@ -409,10 +409,14 @@ def bin_magnitude(qmag: np.ndarray, volume: np.ndarray, max_bins: int = 100):
 
 
 def q_matrix(volume: Volume) -> np.ndarray | None:
-    """2π·B, so that Q = hkl @ q_matrix in Cartesian Å⁻¹, or None if the file has no unit cell"""
+    """
+    (2π·B)ᵀ, so that Q = hkl @ q_matrix in Cartesian Å⁻¹, or None if the file has no unit cell.
+    Busing & Levy: Q = B·hkl, so the rows of q_matrix are a*, b*, c*: a* is along x and b* is in the xy plane,
+    so planes of constant l are planes of constant Qz.
+    """
     if volume.unit_cell is None or np.size(volume.unit_cell) != 6:
         return None
-    return 2 * np.pi * np.asarray(bmatrix(*np.asarray(volume.unit_cell, dtype=float).ravel()))
+    return 2 * np.pi * np.asarray(bmatrix(*np.asarray(volume.unit_cell, dtype=float).ravel())).T
 
 
 def voxel_coordinates(volume: Volume, indexes: np.ndarray) -> np.ndarray:
@@ -433,6 +437,69 @@ def coordinate_label(volume: Volume) -> str:
     if volume.is_hkl:
         return 'Qx, Qy, Qz (Å⁻¹)' if q_matrix(volume) is not None else 'h, k, l (r.l.u.)'
     return f"{', '.join(volume.axis_names)} (Å⁻¹)"
+
+
+Q_LABELS = ['Q$_x$ [Å$^{-1}$]', 'Q$_y$ [Å$^{-1}$]', 'Q$_z$ [Å$^{-1}$]']
+Q_NAMES = ['Qx', 'Qy', 'Qz']
+
+
+def slice_range(size: int, index: int, width: int = 1) -> slice:
+    """width slices centred on index, kept inside 0 to size"""
+    width = max(1, min(width, size))
+    start = min(max(index - (width - 1) // 2, 0), size - width)
+    return slice(start, start + width)
+
+
+@dataclass
+class Slice:
+    """An image through the volume: intensity and x, y coordinates of each pixel, all the same 2D shape"""
+    image: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    xlabel: str
+    ylabel: str
+    position: str  # where the slice is, e.g. 'l = 2' or 'Qz = 3.142 Å⁻¹'
+    title: str
+
+
+def volume_slice(result: Analysis, axis: int, index: int, width: int = 1, q: bool = False) -> Slice:
+    """
+    Sum width slices of the volume, centred on index along axis, as an image of the other two axes.
+    q=True gives each pixel's Cartesian Q (Å⁻¹), as the Q tab does, so non-cubic cells keep their shape.
+    """
+    v = result.volume
+    if q and result.q is None:
+        raise ValueError('Q is not available: the file has no unit cell')
+    selected = slice_range(v.volume.shape[axis], index, width)
+    window = [slice(None)] * 3
+    window[axis] = selected
+    window = tuple(window)
+    image = v.volume[window].sum(axis=axis)
+    x, y = [i for i in range(3) if i != axis]
+    if q:
+        xs, ys = (result.q[i][window].mean(axis=axis) for i in (x, y))
+        labels = Q_LABELS[x], Q_LABELS[y]
+    else:
+        xs, ys = np.meshgrid(v.axes[x], v.axes[y], indexing='ij')
+        labels = v.label(x), v.label(y)
+    values = v.axes[axis][selected]
+    position = f"{v.axis_names[axis]} = {values[0]:.4g}" + (f" to {values[-1]:.4g}" if values.size > 1 else '')
+    title = position
+    if q:
+        q_slice = result.q[axis][window]
+        q_position = f"{Q_NAMES[axis]} = {q_slice.min():.4g}"
+        if not np.isclose(q_slice.min(), q_slice.max()):
+            q_position += f" to {q_slice.max():.4g}"
+        q_position += ' Å⁻¹'
+        title = q_position if not v.is_hkl else f"{q_position}   ({position})"
+        first = [slice(None)] * 3
+        first[axis] = selected.start
+        if not np.allclose(result.q[axis][tuple(first)], q_slice.flat[0]):
+            title += f"\nnot a plane of constant {Q_NAMES[axis]}: the cell axes aren't orthogonal"
+        position = q_position
+    if values.size > 1:
+        title += f"   ({values.size} slices summed)"
+    return Slice(image, xs, ys, *labels, position, title)
 
 
 def iso_levels(result: Analysis) -> list[tuple[str, float]]:

@@ -3,10 +3,10 @@ Plotting functions for msmapper results, each drawing onto a list of matplotlib 
 so the same plot can be drawn in the window and in a larger pop-out window
 """
 import numpy as np
-from matplotlib.colors import LogNorm
+from matplotlib.colors import LogNorm, Normalize
 
 from ..style import CURRENT
-from .analysis import Analysis, CUT_RATIOS
+from .analysis import Analysis, CUT_RATIOS, Q_LABELS, volume_slice
 
 DATA, FIT = 'C0', 'C3'
 PLOTS = {  # tab name: (draw function name, number of axes)
@@ -89,7 +89,7 @@ def draw_q(axes, result: Analysis, log: bool = False):
         axes[0].text(0.5, 0.5, 'Q not available\n(no unit cell)', ha='center', va='center',
                      transform=axes[0].transAxes, color=CURRENT['muted'])
         return
-    labels = ['Q$_x$ [Å$^{-1}$]', 'Q$_y$ [Å$^{-1}$]', 'Q$_z$ [Å$^{-1}$]']
+    labels = Q_LABELS
     for n, ax in enumerate(axes[:3]):
         x, y = [i for i in range(3) if i != n]
         image = result.image(n)
@@ -116,3 +116,25 @@ def draw_magnitude(axes, result: Analysis):
         axes[1].set_xlabel('Two-Theta [Deg]')
         axes[1].set_ylabel('Intensity')
     axes[0].figure.suptitle(result.volume.title, fontsize=9, color=CURRENT['text'])
+
+
+def draw_slice(axes, result: Analysis, axis: int, index: int, width: int = 1, q: bool = False,
+               cmap: str = 'viridis', vmin: float | None = None, vmax: float | None = None, log: bool = False):
+    """An image through the volume: width slices summed along axis, centred on index, in volume axes or Q.
+    Returns the analysis.Slice drawn"""
+    ax = axes[0]
+    s = volume_slice(result, axis, index, width, q)
+    if log:
+        positive = s.image[s.image > 0]
+        vmin = vmin if vmin and vmin > 0 else (max(positive.min(), 1e-12) if positive.size else None)
+        norm = LogNorm(vmin=vmin, vmax=vmax)
+    else:
+        norm = Normalize(vmin=vmin, vmax=vmax)
+    mesh = ax.pcolormesh(s.x, s.y, s.image, shading='auto', cmap=cmap, norm=norm)
+    ax.set_xlabel(s.xlabel)
+    ax.set_ylabel(s.ylabel)
+    ax.set_title(s.title, fontsize=9)
+    if q:
+        ax.set_aspect('equal')
+    ax.figure.colorbar(mesh, ax=ax, label='Intensity')
+    return s

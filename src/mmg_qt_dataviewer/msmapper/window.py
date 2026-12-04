@@ -1,7 +1,8 @@
 """
 MSMapper window: choose scans and options, run msmapper, then analyse the reciprocal space volume
     left:  scans, msmapper options, run buttons and the msmapper log
-    right: summary and fits, histogram, cuts, images, Q, |Q| and two-theta, and a 3D isosurface (optional pyqtgraph)
+    right: summary and fits, histogram, cuts, images, Q, |Q| and two-theta, slices through the volume,
+           and a 3D isosurface (optional pyqtgraph)
 The steps follow mmg_toolbox's examples/example_msmapper.ipynb:
     1. check the first scan file and (for i16) write corrected copies of the scan files
     2. run msmapper on a few detector pixels to find the hkl step per pixel and check the detector centre
@@ -28,6 +29,7 @@ from ..style import card, form, row, scrollable, fit_to_screen, heading
 from ..multi_scan import ScanRange
 from . import analysis as a
 from . import draw, view3d
+from .slices import SliceViewer
 
 LOG_PLOTS = ('Images', 'Q')  # plots with a log-intensity option
 
@@ -130,6 +132,8 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                 plot.toolbar_row.addWidget(check)
             plot.toolbar_row.addWidget(tool_button('Pop out', lambda n=name: self.popout(n), 'Open in a larger window'))
             self.tabs.addTab(plot, name)
+        self.slices = SliceViewer(config.get(C.default_colormap, 'viridis'), self)
+        self.tabs.addTab(self.slices, 'Slices')
         # 3D isosurface: the OpenGL widget is made when the tab is first opened, so OpenGL problems stay in the tab
         self.view3d: view3d.Isosurface3D | None | bool = None  # False if OpenGL failed
         self.tab3d = QtWidgets.QWidget()
@@ -462,6 +466,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                 self.table.setItem(n, m, QtWidgets.QTableWidgetItem(value))
         for name in self.plots:
             self.redraw(name)
+        self.slices.set_result(result)
         if self.view3d:
             run_safely(self, self.view3d.set_result, result)
         position = ', '.join(f"{v:.3f}" for v in result.peak_position)
