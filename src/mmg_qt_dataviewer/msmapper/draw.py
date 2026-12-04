@@ -6,9 +6,8 @@ import numpy as np
 from matplotlib.colors import LogNorm
 
 from ..style import CURRENT
-from .analysis import Analysis
+from .analysis import Analysis, CUT_RATIOS
 
-CUT_RATIOS = (1e-3, 1e-2, 1e-1)  # fractions of the maximum intensity marked on the histogram
 DATA, FIT = 'C0', 'C3'
 PLOTS = {  # tab name: (draw function name, number of axes)
     'Histogram': ('draw_histogram', 1),

@@ -398,6 +398,18 @@ def test_msmapper_analysis(tmp_path):
     assert a.parse_list(' ') is None and a.parse_list('1 0 0') == [1., 0., 0.]
     assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_workflows_msmapper.nxs'
 
+    # voxel indexes -> Cartesian Q, for the 3D isosurface
+    v = result.volume
+    ends = a.voxel_coordinates(v, [[0, 0, 0], [40, 40, 40], [20, 20, 20]])
+    q = 2 * np.pi / 4  # a* of a cubic a=4A cell
+    assert np.allclose(np.abs(ends[0]), [0.05 * q, 0.05 * q, 1.95 * q])
+    assert np.allclose(np.abs(ends[1]), [0.05 * q, 0.05 * q, 2.05 * q])
+    assert np.linalg.norm(ends[2]) == pytest.approx(np.pi)
+    assert a.coordinate_label(v) == 'Qx, Qy, Qz (Å⁻¹)'
+    levels = [level for _, level in a.iso_levels(result)]
+    assert levels == sorted(levels, reverse=True) and levels[0] == pytest.approx(0.5 * v.volume.max())
+    assert a.default_step((41, 41, 41)) == 1 and a.default_step((300, 300, 300), 2_000_000) == 3
+
 
 FAKE_MSMAPPER = '''
 import sys, json
@@ -444,4 +456,41 @@ def test_msmapper_window(app, experiment, config, tmp_path):
     assert window.plots['Cuts'].ax.get_lines()
     window.log_scale['Images'].setChecked(True)
     window.save_analysis()
+    window.tabs.setCurrentWidget(window.tab3d)  # the 3D view, or the install hint without pyqtgraph
+    app.processEvents()
+    window.close()
+
+
+def test_msmapper_3d(app, tmp_path):
+    """Isosurface mesh of the volume (needs the optional pyqtgraph extra), and the 3D tab without pyqtgraph"""
+    pytest.importorskip('pyqtgraph')
+    from mmg_qt_dataviewer.msmapper import analysis as a, view3d
+
+    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    make_msmapper_volume(filename)
+    result = a.analyse(a.load_volume(filename), fit=False)
+    verts, faces = view3d.compute_mesh(result, 0.5 * result.volume.volume.max())
+    assert len(faces) > 0
+    assert np.linalg.norm(verts.mean(axis=0)) == pytest.approx(np.pi, abs=0.01)  # centred on (0, 0, 2)
+    assert np.ptp(verts, axis=0).max() < 0.1  # a small surface around the peak
+    assert len(view3d.compute_mesh(result, 2 * result.volume.volume.max())[1]) == 0
+    assert view3d.volume_edges(result.volume).shape == (24, 3)
+    try:
+        widget = view3d.Isosurface3D()
+    except Exception as e:  # no OpenGL offscreen
+        pytest.skip(f"OpenGL unavailable: {e}")
+    widget.set_result(result)
+    assert widget.levels.count() == len(a.iso_levels(result))
+    widget.opacity.setValue(50)
+    widget.step.setValue(2)
+
+
+def test_msmapper_3d_hint(app, config, monkeypatch):
+    """Without pyqtgraph the 3D tab shows how to install it"""
+    from mmg_qt_dataviewer.msmapper import MsMapperWindow, view3d
+    monkeypatch.setattr(view3d, 'available', lambda: False)
+    window = MsMapperWindow(config)
+    window.tabs.setCurrentWidget(window.tab3d)
+    assert window.view3d is None
+    assert 'pip install' in window.tab3d.findChild(QtWidgets.QLabel).text()
     window.close()

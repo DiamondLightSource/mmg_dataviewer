@@ -34,6 +34,8 @@ FIT_OPTIONS = dict(
 PIXEL_INDEXES = [[0, 0, 0], [1, 1, 1], [2, 2, 2]]  # plus the detector centre, to find the hkl step per pixel
 MAX_CENTRE_DIFFERENCE = 0.3  # largest |hkl| difference between the detector centre and the scan's hkl
 RECIPROCAL_SPACE = '/processed/reciprocal_space'
+CUT_RATIOS = (1e-3, 1e-2, 1e-1)  # fractions of the maximum intensity marked on the histogram
+MAX_ISO_VOXELS = 2_000_000  # isosurfaces stride through larger volumes, to stay quick with software OpenGL
 
 
 def default_msmapper() -> str:
@@ -389,6 +391,49 @@ def bin_magnitude(qmag: np.ndarray, volume: np.ndarray, max_bins: int = 100):
     return centres, sums, means
 
 
+def q_matrix(volume: Volume) -> np.ndarray | None:
+    """2π·B, so that Q = hkl @ q_matrix in Cartesian Å⁻¹, or None if the file has no unit cell"""
+    if volume.unit_cell is None or np.size(volume.unit_cell) != 6:
+        return None
+    return 2 * np.pi * np.asarray(bmatrix(*np.asarray(volume.unit_cell, dtype=float).ravel()))
+
+
+def voxel_coordinates(volume: Volume, indexes: np.ndarray) -> np.ndarray:
+    """
+    Convert fractional voxel indexes (N×3, e.g. isosurface vertices) to coordinates:
+    Cartesian Q (Å⁻¹) for HKL volumes with a unit cell, so non-cubic cells keep their true shape,
+    otherwise the axis values (h, k, l without a unit cell, or Volume_Q, which is already in Q)
+    """
+    indexes = np.asarray(indexes, dtype=float).reshape(-1, 3)
+    coords = np.column_stack([np.interp(indexes[:, n], np.arange(len(axis)), axis)
+                              for n, axis in enumerate(volume.axes)])
+    bmat = q_matrix(volume) if volume.is_hkl else None
+    return coords @ bmat if bmat is not None else coords
+
+
+def coordinate_label(volume: Volume) -> str:
+    """Names and units of the coordinates returned by voxel_coordinates"""
+    if volume.is_hkl:
+        return 'Qx, Qy, Qz (Å⁻¹)' if q_matrix(volume) is not None else 'h, k, l (r.l.u.)'
+    return f"{', '.join(volume.axis_names)} (Å⁻¹)"
+
+
+def iso_levels(result: Analysis) -> list[tuple[str, float]]:
+    """Isosurface levels (name, intensity): half maximum, the histogram's fractions of the maximum, then the mode"""
+    maximum = float(result.volume.volume.max())
+    levels = [(f"{ratio:g}×max", ratio * maximum) for ratio in (0.5,) + tuple(sorted(CUT_RATIOS, reverse=True))]
+    levels.append(('mode', float(result.mode_background)))
+    return [(name, level) for name, level in levels if 0 < level < maximum]
+
+
+def default_step(shape: tuple[int, ...], max_voxels: int = MAX_ISO_VOXELS) -> int:
+    """Smallest stride through the volume that keeps the isosurface below max_voxels, for speed"""
+    step = 1
+    while np.prod([-(-n // step) for n in shape]) > max_voxels:
+        step += 1
+    return step
+
+
 def analyse(volume: Volume, fit_options: dict | None = None, window_size: int = 10, fit: bool = True) -> Analysis:
     """Find the peak, sum cuts through it, fit them, and bin the volume by |Q|"""
     options = dict(FIT_OPTIONS if fit_options is None else fit_options)
@@ -422,8 +467,8 @@ def analyse(volume: Volume, fit_options: dict | None = None, window_size: int = 
     a0, a1, a2 = (axis.reshape(shape) for axis, shape in zip(volume.axes, [(-1, 1, 1), (1, -1, 1), (1, 1, -1)]))
     full = np.zeros(data.shape)
     if volume.is_hkl:
-        if volume.unit_cell is not None and np.size(volume.unit_cell) == 6:
-            bmat = 2 * np.pi * np.asarray(bmatrix(*np.asarray(volume.unit_cell, dtype=float).ravel()))
+        bmat = q_matrix(volume)
+        if bmat is not None:
             result.q = tuple(a0 * bmat[0, i] + a1 * bmat[1, i] + a2 * bmat[2, i] + full for i in range(3))
         else:
             result.errors.append('No unit cell in the file, so Q is not calculated')

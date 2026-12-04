@@ -1,7 +1,7 @@
 """
 MSMapper window: choose scans and options, run msmapper, then analyse the reciprocal space volume
     left:  scans, msmapper options, run buttons and the msmapper log
-    right: summary and fits, histogram, cuts, images, Q, |Q| and two-theta
+    right: summary and fits, histogram, cuts, images, Q, |Q| and two-theta, and a 3D isosurface (optional pyqtgraph)
 The steps follow mmg_toolbox's examples/example_msmapper.ipynb:
     1. check the first scan file and (for i16) write corrected copies of the scan files
     2. run msmapper on a few detector pixels to find the hkl step per pixel and check the detector centre
@@ -27,7 +27,7 @@ from ..common import (add_menus, show_window, button, tool_button, select_folder
 from ..style import card, form, row, scrollable, fit_to_screen
 from ..multi_scan import ScanRange
 from . import analysis as a
-from . import draw
+from . import draw, view3d
 
 MSMAPPER_PATH = 'msmapper_path'  # config key remembering the msmapper executable
 LOG_PLOTS = ('Images', 'Q')  # plots with a log-intensity option
@@ -124,6 +124,13 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                 plot.toolbar_row.addWidget(check)
             plot.toolbar_row.addWidget(tool_button('Pop out', lambda n=name: self.popout(n), 'Open in a larger window'))
             self.tabs.addTab(plot, name)
+        # 3D isosurface: the OpenGL widget is made when the tab is first opened, so OpenGL problems stay in the tab
+        self.view3d: view3d.Isosurface3D | None | bool = None  # False if OpenGL failed
+        self.tab3d = QtWidgets.QWidget()
+        QtWidgets.QVBoxLayout(self.tab3d).addWidget(QtWidgets.QLabel(
+            '' if view3d.available() else view3d.INSTALL_HINT, objectName='muted', alignment=Qt.AlignCenter))
+        self.tabs.addTab(self.tab3d, '3D')
+        self.tabs.currentChanged.connect(self._tab_changed)
 
         # Layout
         def browse(line_edit, file=False):
@@ -419,10 +426,28 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                 self.table.setItem(n, m, QtWidgets.QTableWidgetItem(value))
         for name in self.plots:
             self.redraw(name)
+        if self.view3d:
+            run_safely(self, self.view3d.set_result, result)
         position = ', '.join(f"{v:.3f}" for v in result.peak_position)
         self.statusBar().showMessage(
             f"Peak at ({position})" if result.is_peak else 'No peak found: the plots show sums over the volume')
         self.tabs.setCurrentWidget(self.plots['Cuts'])
+
+    def _tab_changed(self):
+        if self.tabs.currentWidget() is not self.tab3d or self.view3d is not None or not view3d.available():
+            return
+        layout = self.tab3d.layout()
+        layout.takeAt(0).widget().deleteLater()
+        try:
+            self.view3d = view3d.Isosurface3D(self.tab3d)
+        except Exception as e:  # e.g. PyOpenGL can't find libGL
+            layout.addWidget(QtWidgets.QLabel(f"{view3d.GL_HINT}\n\n{e}", objectName='muted', wordWrap=True,
+                                              alignment=Qt.AlignCenter))
+            self.view3d = False  # don't try again
+            return
+        layout.addWidget(self.view3d)
+        if self.result is not None:
+            run_safely(self, self.view3d.set_result, self.result)
 
     def _draw_kwargs(self, name: str) -> dict:
         return {'log': self.log_scale[name].isChecked()} if name in self.log_scale else {}
