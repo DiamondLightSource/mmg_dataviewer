@@ -104,14 +104,19 @@ class DetailsPanel(QtWidgets.QWidget):
         self.command.clear()
 
     def open_notebook(self):
-        from mmg_toolbox.utils.nb_runner import view_jupyter_notebook
-        if self.notebooks.currentData():
-            view_jupyter_notebook(self.notebooks.currentData())
+        """Open the processed notebook's .html copy in the browser, or the notebook in Jupyter"""
+        from .jupyter import open_notebook_file
+        notebook = self.notebooks.currentData()
+        if notebook:
+            html = notebook.replace('.ipynb', '.html')
+            open_notebook_file(self, html if os.path.isfile(html) else notebook)
 
     def reprocess_notebook(self):
-        from mmg_toolbox.utils.nb_runner import reprocess_notebook
+        """Copy the processed notebook to the processing folder and open the copy in Jupyter"""
+        from mmg_jupyter import copy_for_reprocessing
+        from .jupyter import open_in_jupyter
         if self.notebooks.currentData():
-            reprocess_notebook(self.notebooks.currentData())
+            open_in_jupyter(self, copy_for_reprocessing(self.notebooks.currentData()))
 
 
 class DataViewer(QtWidgets.QMainWindow):

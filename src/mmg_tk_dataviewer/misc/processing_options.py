@@ -3,15 +3,13 @@ Menu options for processing tasks
 """
 import os
 import tkinter as tk
-from tkinter.messagebox import askokcancel
 
-from mmg_toolbox.utils.env_functions import (get_notebook_directory, open_terminal, get_scan_number,
-                                             get_processing_directory)
+from mmg_toolbox.utils.env_functions import get_notebook_directory, get_scan_number, get_processing_directory
 from mmg_toolbox.scripts.scripts import (generate_script, create_notebook,
                                          SCRIPTS, NOTEBOOKS, R)
 from .config import C
 from .functions import check_new_file, save_notebook, save_script
-from .jupyter import launch_jupyter_notebook, terminate_notebooks
+from .jupyter import open_in_jupyter, ask_open_notebook, stop_jupyter, open_terminal
 from ..apps.multi_scan_analysis import create_multi_scan_analysis
 from ..apps.python_editor import create_python_editor
 from ..xmcd_visualiser import create_xmcd_visualiser
@@ -45,14 +43,7 @@ def create_notebook_from_template(root: tk.Misc, template: str = 'example', dire
     if new_file is None:
         return
     create_notebook(new_file, template, **replacements)
-    response = askokcancel(
-        parent=root,
-        title=f"{template} notebook",
-        message=f"Start Jupyter to view notebook?",
-        detail=f"{new_file}",
-    )
-    if response:
-        launch_jupyter_notebook('notebook', file=new_file)
+    ask_open_notebook(new_file, root)
 
 
 def generate_replacement_getter(scanno_getter, title_getter, x_getter = None,
@@ -121,10 +112,10 @@ def generate_processing_menu(parent, config: dict, directory: str | None = None,
         'Multi-Scan': start_multi_scan_plot,
         'XMCD Visualiser': start_xmcd_visualiser,
         'Script Editor': lambda: create_python_editor(None, parent, config),
-        'Open a terminal': lambda: open_terminal(f"cd {directory}"),
-        'Start Jupyter (processing)': lambda: launch_jupyter_notebook('notebook', proc_dir),
-        'Start Jupyter (notebooks)': lambda: launch_jupyter_notebook('notebook', nb_dir),
-        'Stop Jupyter servers': terminate_notebooks,
+        'Open a terminal': lambda: open_terminal(directory, parent),
+        'Start Jupyter (processing)': lambda: open_in_jupyter(proc_dir, parent),
+        'Start Jupyter (notebooks)': lambda: open_in_jupyter(nb_dir, parent),
+        'Stop Jupyter servers': lambda: stop_jupyter(parent),
         'Create Script:': scripts,
         'Create Notebook:': notebooks,
     }

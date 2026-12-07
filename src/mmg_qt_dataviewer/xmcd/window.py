@@ -14,7 +14,8 @@ from PySide6.QtCore import Qt, QTimer
 from mmg_toolbox.utils.env_functions import get_processing_directory
 from mmg_toolbox.xas import SpectraContainer
 from ..config import C
-from ..common import add_menus, show_window, start_jupyter, run_safely
+from ..common import add_menus, show_window, run_safely
+from ..jupyter import ask_open_notebook
 from ..style import card, fit_to_screen, scrollable
 from .analysis import Pair, Result, apply_chain, series_table, to_script, to_notebook
 from .scans import ScanBrowser, PairList
@@ -298,6 +299,4 @@ class XMCDVisualiser(QtWidgets.QMainWindow):
         if filename:
             with open(filename, 'w') as f:
                 f.write(to_notebook(results, self.save_folder))
-            answer = QtWidgets.QMessageBox.question(self, 'Notebook', f"Start Jupyter to view notebook?\n{filename}")
-            if answer == QtWidgets.QMessageBox.Yes:
-                start_jupyter(file=filename)
+            ask_open_notebook(self, filename)
