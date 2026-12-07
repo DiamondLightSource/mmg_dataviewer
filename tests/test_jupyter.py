@@ -53,11 +53,26 @@ def test_copy_for_reprocessing(tmp_path):
     assert mmg_jupyter.copy_for_reprocessing(original, str(tmp_path)) == str(tmp_path / 'my notebook.ipynb')
 
 
-def test_start_and_stop_server(tmp_path):
+def test_ignores_other_machines(tmp_path, monkeypatch):
+    """Runtime files of servers on other hosts (e.g. JupyterHub in a shared home) are ignored, not deleted"""
+    import json
+    monkeypatch.setenv('JUPYTER_RUNTIME_DIR', str(tmp_path))
+    hub = tmp_path / f'jpserver-{os.getpid()}.json'  # pid of a live local process, as can happen
+    hub.write_text(json.dumps({'url': 'http://jupyter-someone:8888/user/someone/', 'token': 'x',
+                               'root_dir': '/', 'pid': os.getpid()}))
+    assert mmg_jupyter.running_servers() == []
+    assert mmg_jupyter.server_for(str(tmp_path)) is None
+    assert hub.exists()
+
+
+def test_start_and_stop_server(tmp_path, monkeypatch):
     """Start a real server, wait until the notebook page loads, then stop it"""
     if not mmg_jupyter.notebook_installed():
         pytest.skip('notebook not installed')
-    notebook = make_notebook(tmp_path)
+    # own runtime folder, so the user's running servers aren't found or stopped
+    monkeypatch.setenv('JUPYTER_RUNTIME_DIR', str(tmp_path / 'runtime'))
+    os.makedirs(tmp_path / 'nb')
+    notebook = make_notebook(tmp_path / 'nb')
     server, url = mmg_jupyter.start_or_find(notebook)
     assert url is None
     try:
@@ -66,9 +81,11 @@ def test_start_and_stop_server(tmp_path):
             assert not server.timed_out(), server.log()
             time.sleep(0.2)
         assert '/notebooks/my%20notebook.ipynb?token=' in url
-        assert urllib.request.urlopen(url).status == 200
-        assert mmg_jupyter.start_or_find(str(tmp_path))[0] is None, 'running server not reused'
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        assert opener.open(url).status == 200
+        assert mmg_jupyter.start_or_find(str(tmp_path / 'nb'))[0] is None, 'running server not reused'
+        assert mmg_jupyter.stop_servers() == 1
+        server.process.wait(15)
     finally:
         server.stop()
-        server.process.wait(15)
     assert 'ServerApp' in server.log()

@@ -11,12 +11,15 @@ import os
 import sys
 import time
 import shutil
-import signal
+import glob
+import json
+import socket
+import urllib.request
 import getpass
 import tempfile
 import subprocess
 import importlib.util
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 INSTALL_MESSAGE = (
     "Jupyter Notebook is not installed in the Python environment running the data viewer:\n"
@@ -36,12 +39,48 @@ def notebook_installed() -> bool:
     return importlib.util.find_spec('notebook') is not None
 
 
+def _request(info: dict, api: str, method: str = 'GET', timeout: float = 2):
+    """Call a server's REST API, bypassing any http proxy (servers are on this machine)"""
+    request = urllib.request.Request(info['url'].rstrip('/') + api, method=method, data=b'' if method == 'POST' else None,
+                                     headers={'Authorization': f"token {info.get('token', '')}"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=timeout) as response:
+        return response.status
+
+
+def _is_local(info: dict) -> bool:
+    """True if the server runs on this machine and answers"""
+    host = urlparse(info.get('url', '')).hostname or ''
+    if host not in {'localhost', '127.0.0.1', '::1', socket.gethostname(), socket.getfqdn()}:
+        return False
+    try:
+        return _request(info, '/api/status', timeout=1) == 200
+    except OSError:
+        return False
+
+
 def running_servers() -> list[dict]:
-    """Return info dicts (url, token, root_dir, pid, port...) of the user's running Jupyter servers"""
-    if importlib.util.find_spec('jupyter_server') is None:
+    """
+    Return info dicts (url, token, root_dir, pid, port...) of the user's Jupyter servers running on this machine.
+
+    The runtime folder is often in the (shared) home directory, so it also lists servers on other machines,
+    e.g. JupyterHub. Those can't see this machine's files, and their pid may match an unrelated local process,
+    so only servers on this host that answer are returned. Unlike jupyter_server's list_running_servers,
+    no runtime files are deleted.
+    """
+    if importlib.util.find_spec('jupyter_core') is None:
         return []
-    from jupyter_server.serverapp import list_running_servers
-    return list(list_running_servers())
+    from jupyter_core.paths import jupyter_runtime_dir
+    servers = []
+    for filename in sorted(glob.glob(os.path.join(jupyter_runtime_dir(), 'jpserver-*.json'))):
+        try:
+            with open(filename) as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if _is_local(info):
+            servers.append(info)
+    return servers
 
 
 def _contains(folder: str, path: str) -> bool:
@@ -147,12 +186,15 @@ def start_or_find(path: str) -> tuple[JupyterServer | None, str | None]:
 
 
 def stop_servers(servers: list[dict] | None = None) -> int:
-    """Stop running Jupyter servers (default: all of the user's servers), returning the number stopped"""
+    """
+    Stop running Jupyter servers (default: all of the user's servers on this machine), returning the number stopped.
+    Uses the server's shutdown API rather than its pid, so an unrelated process can't be killed.
+    """
     servers = running_servers() if servers is None else servers
     stopped = 0
     for info in servers:
         try:
-            os.kill(info['pid'], signal.SIGTERM)
+            _request(info, '/api/shutdown', method='POST')
             stopped += 1
         except (OSError, KeyError):
             pass
