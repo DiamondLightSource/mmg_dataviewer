@@ -19,6 +19,14 @@ Documentation   | <https://diamondlightsource.github.io/mmg_toolbox>
 python -m pip install git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
 ```
 
+Or create a conda-forge environment with every dependency, including Jupyter and the 3D view (pyqtgraph, PyOpenGL):
+```bash
+git clone https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
+cd mmg_tk_dataviewer
+conda env create -f environment.yaml   # or mamba / micromamba
+conda activate mmg-dataviewer
+```
+
 ### Usage
 ```bash
 $ dataviewer                     # experiment selection window for the default beamline
