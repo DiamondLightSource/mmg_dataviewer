@@ -1,0 +1,50 @@
+# conda-forge environment for the MMG data viewers (dataviewer and dataviewer-qt)
+#
+#   conda env create -f environment.yaml      # or: mamba / micromamba create -f environment.yaml
+#   conda activate mmg-dataviewer
+#   dataviewer-qt i16
+#
+# Keep in step with the dependencies in pyproject.toml (and mmg_toolbox's).
+name: mmg-dataviewer
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python >=3.11,<3.15
+  - pip
+
+  # data reading and analysis (mmg_toolbox and its dependencies)
+  - mmg_toolbox >=0.8.0  # 9-value ROIs with peak search
+  - hdfmap >=1.4.2
+  - nexus2srs
+  - numpy
+  - scipy
+  - lmfit
+  - h5py >=3.16.0
+  - hdf5plugin
+  - imageio
+  - stomp.py
+
+  # plotting and GUIs
+  - matplotlib-base
+  - pillow
+  - tk  # tkinter, for dataviewer
+  # Matches the PySide6<6.10 cap in pyproject.toml (PyPI wheels from 6.10 need glibc 2.34; RHEL 8 has 2.28).
+  # conda-forge builds only need glibc 2.17, but a higher pyside6 here would make pip replace it with a
+  # PyPI wheel when it installs the viewer below. conda-forge's Qt brings its own libGL/libEGL.
+  - pyside6 >=6.9,<6.10
+  - pyqtgraph >=0.13.7  # 3D isosurface in the Qt MSMapper window
+  - pyopengl
+
+  # Jupyter notebooks from the Processing menu
+  - notebook >=7
+  - ipykernel
+
+  # tests
+  - pytest
+
+  # the viewer itself isn't on conda-forge. All its dependencies are installed above, so pip only
+  # installs this package. Run from the repository folder; for an install without a checkout use
+  #   - git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
+  - pip:
+      - -e .
