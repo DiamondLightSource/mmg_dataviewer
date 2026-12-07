@@ -1,0 +1,197 @@
+"""
+Start, find and stop Jupyter Notebook servers for the data viewers.
+
+No GUI code here: the Qt and tk viewers both use these functions and poll
+JupyterServer.url() from a timer until the server is ready, then open the browser.
+
+Servers run in their own session with their output written to a log file, so
+startup errors can be shown to the user and servers survive the viewer closing.
+"""
+import os
+import sys
+import time
+import shutil
+import signal
+import getpass
+import tempfile
+import subprocess
+import importlib.util
+from urllib.parse import quote
+
+INSTALL_MESSAGE = (
+    "Jupyter Notebook is not installed in the Python environment running the data viewer:\n"
+    f"{sys.executable}\n\n"
+    "Install it with:\n"
+    f"{sys.executable} -m pip install notebook"
+)
+STARTUP_TIMEOUT = 60  # seconds
+SERVERS: list['JupyterServer'] = []  # servers started by this process
+
+
+class JupyterError(RuntimeError):
+    pass
+
+
+def notebook_installed() -> bool:
+    return importlib.util.find_spec('notebook') is not None
+
+
+def running_servers() -> list[dict]:
+    """Return info dicts (url, token, root_dir, pid, port...) of the user's running Jupyter servers"""
+    if importlib.util.find_spec('jupyter_server') is None:
+        return []
+    from jupyter_server.serverapp import list_running_servers
+    return list(list_running_servers())
+
+
+def _contains(folder: str, path: str) -> bool:
+    folder, path = os.path.realpath(folder), os.path.realpath(path)
+    return os.path.commonpath([folder, path]) == folder
+
+
+def server_for(path: str) -> dict | None:
+    """Return a running server whose root folder contains path, or None"""
+    for info in running_servers():
+        if info.get('root_dir') and _contains(info['root_dir'], path):
+            return info
+    return None
+
+
+def server_url(info: dict, path: str | None = None) -> str:
+    """URL, with token, of a file or folder in a running server (the server's root if path is None)"""
+    page = 'tree'
+    relpath = ''
+    if path:
+        relpath = os.path.relpath(os.path.realpath(path), os.path.realpath(info['root_dir']))
+        relpath = '' if relpath == '.' else quote(relpath.replace(os.sep, '/'))
+        if path.endswith('.ipynb'):
+            page = 'notebooks'
+    url = info['url'].rstrip('/') + f"/{page}/{relpath}".rstrip('/')
+    return url + (f"?token={info['token']}" if info.get('token') else '')
+
+
+def log_filename() -> str:
+    name = f"mmg_jupyter_{getpass.getuser()}_{time.strftime('%Y%m%d_%H%M%S')}.log"
+    return os.path.join(tempfile.gettempdir(), name)
+
+
+class JupyterServer:
+    """A Jupyter Notebook server started in the background, with output written to a log file"""
+
+    def __init__(self, root_dir: str, open_path: str | None = None):
+        if not notebook_installed():
+            raise JupyterError(INSTALL_MESSAGE)
+        if not os.path.isdir(root_dir):
+            raise JupyterError(f"Folder does not exist:\n{root_dir}")
+        self.root_dir = root_dir
+        self.open_path = open_path or root_dir
+        self.log_file = log_filename()
+        command = [sys.executable, '-m', 'jupyter', 'notebook', '--no-browser',
+                   f'--ServerApp.root_dir={root_dir}']
+        if hasattr(os, 'geteuid') and os.geteuid() == 0:
+            command.append('--allow-root')  # e.g. in containers
+        with open(self.log_file, 'w') as log:
+            log.write(f"$ {' '.join(command)}\n")
+            log.flush()
+            self.process = subprocess.Popen(
+                command, cwd=root_dir, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True,  # keep running if the viewer closes
+            )
+        self.started = time.time()
+        self._info = None
+        SERVERS.append(self)
+
+    def info(self) -> dict | None:
+        """Server info once the server is ready, else None"""
+        if self._info is None:
+            self._info = next((s for s in running_servers() if s.get('pid') == self.process.pid), None)
+        return self._info
+
+    def url(self) -> str | None:
+        """URL of open_path once the server is ready, else None"""
+        info = self.info()
+        return server_url(info, self.open_path) if info else None
+
+    def failed(self) -> bool:
+        return self.process.poll() is not None
+
+    def timed_out(self) -> bool:
+        return time.time() - self.started > STARTUP_TIMEOUT
+
+    def log(self, lines: int = 0) -> str:
+        try:
+            with open(self.log_file, errors='replace') as f:
+                text = f.readlines()
+        except OSError:
+            return ''
+        return ''.join(text[-lines:] if lines else text)
+
+    def stop(self):
+        if not self.failed():
+            self.process.terminate()
+
+
+def start_or_find(path: str) -> tuple[JupyterServer | None, str | None]:
+    """
+    Open a notebook file or folder in Jupyter.
+    Returns (None, url) if a running server already contains path,
+    otherwise starts a server in the folder and returns (server, None): poll server.url() until it is ready.
+    """
+    if not notebook_installed():
+        raise JupyterError(INSTALL_MESSAGE)
+    info = server_for(path)
+    if info:
+        return None, server_url(info, path)
+    root_dir = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
+    return JupyterServer(root_dir, path), None
+
+
+def stop_servers(servers: list[dict] | None = None) -> int:
+    """Stop running Jupyter servers (default: all of the user's servers), returning the number stopped"""
+    servers = running_servers() if servers is None else servers
+    stopped = 0
+    for info in servers:
+        try:
+            os.kill(info['pid'], signal.SIGTERM)
+            stopped += 1
+        except (OSError, KeyError):
+            pass
+    return stopped
+
+
+def copy_for_reprocessing(notebook: str, output_folder: str | None = None) -> str:
+    """Copy a processed notebook to output_folder (default: the visit's processing folder), returning the copy"""
+    path, name = os.path.split(notebook)
+    if output_folder is None:
+        if not path.endswith(os.path.join('processed', 'notebooks')):
+            raise JupyterError(f"Can't find the processing folder for {notebook}")
+        output_folder = os.path.join(os.path.dirname(os.path.dirname(path)), 'processing')
+    new_filename = os.path.join(output_folder, name)
+    if not os.path.isfile(new_filename):
+        shutil.copy(notebook, new_filename)
+    return new_filename
+
+
+def terminal_command() -> list[str] | None:
+    """Command prefix that opens a terminal window running a command, or None if no terminal is found"""
+    for terminal, prefix in [('gnome-terminal', ['--']), ('konsole', ['-e']), ('xfce4-terminal', ['-x']),
+                             ('xterm', ['-e'])]:
+        if shutil.which(terminal):
+            return [terminal, *prefix]
+    return None
+
+
+def follow_log_in_terminal(log_file: str):
+    """Open a terminal window showing the log file as it is written"""
+    terminal = terminal_command()
+    if terminal is None:
+        raise JupyterError('No terminal program found (gnome-terminal, konsole, xfce4-terminal or xterm)')
+    subprocess.Popen([*terminal, 'tail', '-n', '+1', '-f', log_file], start_new_session=True)
+
+
+def open_terminal(directory: str):
+    """Open a terminal window in a folder"""
+    terminal = terminal_command()
+    if terminal is None:
+        raise JupyterError('No terminal program found (gnome-terminal, konsole, xfce4-terminal or xterm)')
+    subprocess.Popen(terminal[:1], cwd=directory, start_new_session=True)

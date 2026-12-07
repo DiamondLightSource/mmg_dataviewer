@@ -1,13 +1,12 @@
 
 from tkinter.messagebox import askokcancel
 
-from mmg_toolbox.utils.env_functions import open_terminal
 from mmg_toolbox.beamline_metadata.default_scripts import create_beamline_scripts
 
 from ..misc.config import get_config, C
 from ..misc.functions import topmenu
 from ..misc.styles import create_root
-from ..misc.jupyter import launch_jupyter_notebook, terminate_notebooks
+from ..misc.jupyter import open_in_jupyter, stop_jupyter, open_terminal
 
 
 def create_title_window(beamline: str | None = None):
@@ -55,10 +54,10 @@ def create_title_window(beamline: str | None = None):
             'Script Editor': lambda: create_python_editor(None, root, config),
             'XMCD Visualiser': lambda: create_xmcd_visualiser(data_directory=widget.data_dir.get(), parent=root, config=config),
             'Create Example Scripts': create_scripts,
-            'Open a terminal': lambda: open_terminal(f"cd {widget.data_dir.get()}"),
-            'Start Jupyter (processing)': lambda: launch_jupyter_notebook('notebook', widget.proc_dir.get()),
-            'Start Jupyter (notebooks)': lambda: launch_jupyter_notebook('notebook', widget.notebook_dir.get()),
-            'Stop Jupyter servers': terminate_notebooks,
+            'Open a terminal': lambda: open_terminal(widget.data_dir.get(), root),
+            'Start Jupyter (processing)': lambda: open_in_jupyter(widget.proc_dir.get(), root),
+            'Start Jupyter (notebooks)': lambda: open_in_jupyter(widget.notebook_dir.get(), root),
+            'Stop Jupyter servers': lambda: stop_jupyter(root),
         }
     }
     menu.update(widget.menu_items())

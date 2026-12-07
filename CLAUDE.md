@@ -84,6 +84,15 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
     - Panel widths: the left scroll area's minimum width comes from its contents' `minimumSizeHint()`, and the right card's from the tabs' minimum width. Hard-coded widths clipped buttons at 1280×720 and 1366×768.
   - `roi_editor.py`: `RoiEditor` dialog, a table of the config ROIs opened by ImagePlot's **ROIs…** button. ROIs have 9 values since mmg_toolbox 0.8 (`config.roi_params` pads old 6-value ones). `ImagePlot.roisChanged` refreshes `LinePlot.update_names`.
   - `editors.py` (Python editor, log viewer), `config_editor.py`, `visits.py` and `processing.py` (script/notebook templates from mmg_toolbox).
+  - `jupyter.py`: `open_in_jupyter(parent, path)` opens a notebook or folder in Jupyter and shows a `JupyterWindow` with the server's status, address and log. Also `ask_open_notebook` (after creating a notebook), `open_notebook_file` and `stop_jupyter`.
+
+## Jupyter (`src/mmg_jupyter/`, used by both GUIs)
+
+- No GUI code. `start_or_find(path)` reuses a running server whose root contains `path` (returns a URL), or starts a `JupyterServer` (returns it). The GUIs poll `server.url()` from a timer, then open the browser.
+- Servers start with `--no-browser` in their own session, with output in `$TMPDIR/mmg_jupyter_{user}_{time}.log`. Never send the output to `DEVNULL`: a missing `notebook` package then failed silently.
+- `notebook>=7` is a required dependency. `running_servers()` reads jupyter_server's runtime files, so stopping servers doesn't depend on port 8888.
+- `open_terminal(directory)` and `follow_log_in_terminal(log)` try gnome-terminal, konsole, xfce4-terminal and xterm, and raise `JupyterError` if none is found.
+- Tests: `tests/test_jupyter.py` starts and stops a real server.
 
 ## Qt conventions and gotchas
 

@@ -9,7 +9,8 @@ from mmg_toolbox.utils.env_functions import get_processing_directory, get_notebo
 from mmg_toolbox.utils.file_functions import get_scan_number
 from mmg_toolbox.scripts.scripts import generate_script, create_notebook, SCRIPTS, NOTEBOOKS, R
 from .config import C
-from .common import show_window, open_terminal, start_jupyter, stop_jupyter
+from .common import show_window, open_terminal
+from .jupyter import open_in_jupyter, ask_open_notebook, stop_jupyter
 
 
 def template_replacements(config: dict, folder: str, files: list[str], axes: tuple[str, str] = ('', '')) -> dict:
@@ -47,9 +48,7 @@ def create_notebook_file(parent, template: str, config: dict, folder: str, files
     filename = new_file_name(parent, values[R.proc], f"{template}.ipynb", 'Notebook (*.ipynb)')
     if filename:
         create_notebook(filename, template, **values)
-        answer = QtWidgets.QMessageBox.question(parent, 'Notebook', f"Start Jupyter to view notebook?\n{filename}")
-        if answer == QtWidgets.QMessageBox.Yes:
-            start_jupyter(file=filename)
+        ask_open_notebook(parent, filename)
 
 
 def processing_menu(parent, config: dict, folder_getter, files_getter=lambda: [],
@@ -70,9 +69,9 @@ def processing_menu(parent, config: dict, folder_getter, files_getter=lambda: []
         'XMCD Visualiser': lambda: show_window(XMCDVisualiser(config, scan_numbers(), folder=folder_getter())),
         'Script Editor': lambda: show_window(PythonEditor()),
         'Open a terminal': lambda: open_terminal(folder_getter()),
-        'Start Jupyter (processing)': lambda: start_jupyter(get_processing_directory(folder_getter())),
-        'Start Jupyter (notebooks)': lambda: start_jupyter(get_notebook_directory(folder_getter())),
-        'Stop Jupyter servers': stop_jupyter,
+        'Start Jupyter (processing)': lambda: open_in_jupyter(parent, get_processing_directory(folder_getter())),
+        'Start Jupyter (notebooks)': lambda: open_in_jupyter(parent, get_notebook_directory(folder_getter())),
+        'Stop Jupyter servers': lambda: stop_jupyter(parent),
         'Create Script': {
             f"{name}: {desc}": lambda n=name: create_script(parent, n, *args())
             for name, (_, desc) in SCRIPTS.items()

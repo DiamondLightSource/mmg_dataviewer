@@ -4,7 +4,7 @@ a tkinter frame with a single plot
 import os
 import tkinter as tk
 from tkinter import ttk
-from tkinter.messagebox import askyesnocancel
+from tkinter.messagebox import askyesnocancel, showerror
 
 import hdfmap
 from hdfmap import create_nexus_map
@@ -161,8 +161,9 @@ class NexusDetails:
             view_notebook_html(filename)
 
     def reprocess_notebook(self):
-        """Copy notebook to processing folder"""
-        from mmg_toolbox.utils.nb_runner import reprocess_notebook
+        """Copy notebook to processing folder and open the copy in Jupyter"""
+        from mmg_jupyter import copy_for_reprocessing
+        from ..misc.jupyter import open_in_jupyter
         notebook = self.notebook.get()
         if notebook not in self.notebooks:
             return
@@ -173,15 +174,14 @@ class NexusDetails:
             message=f"This will copy {notebook} and start a jupyter server\nYes will copy to processing, No to TMP",
             parent=self.root,
         )
-        if response:
-            print('Yes')
-            reprocess_notebook(filename)
-        elif response is None:
-            print('Cancel')
+        if response is None:
             return
-        else:
-            print('No')
-            reprocess_notebook(filename, output_folder=TMPDIR)
+        try:
+            new_filename = copy_for_reprocessing(filename, output_folder=None if response else TMPDIR)
+        except Exception as e:
+            showerror('Jupyter', str(e), parent=self.root)
+            return
+        open_in_jupyter(new_filename, self.root)
 
     def set_terminal(self):
         self.terminal_entry.set(self.terminal_history[self.terminal_history_index])
