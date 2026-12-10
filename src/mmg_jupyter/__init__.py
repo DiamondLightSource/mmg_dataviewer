@@ -16,10 +16,11 @@ import json
 import socket
 import urllib.request
 import getpass
-import tempfile
 import subprocess
 import importlib.util
 from urllib.parse import quote, urlparse
+
+from mmg_tempdir import temp_dir
 
 INSTALL_MESSAGE = (
     "Jupyter Notebook is not installed in the Python environment running the data viewer:\n"
@@ -109,9 +110,16 @@ def server_url(info: dict, path: str | None = None) -> str:
     return url + (f"?token={info['token']}" if info.get('token') else '')
 
 
-def log_filename() -> str:
-    name = f"mmg_jupyter_{getpass.getuser()}_{time.strftime('%Y%m%d_%H%M%S')}.log"
-    return os.path.join(tempfile.gettempdir(), name)
+def log_filename(keep_days: float = 30) -> str:
+    """New log file name in the temp folder, removing this user's logs older than keep_days"""
+    prefix = os.path.join(temp_dir(), f"mmg_jupyter_{getpass.getuser()}_")
+    for old_log in glob.glob(prefix + '*.log'):
+        try:
+            if time.time() - os.path.getmtime(old_log) > keep_days * 24 * 3600:
+                os.remove(old_log)
+        except OSError:
+            pass
+    return prefix + time.strftime('%Y%m%d_%H%M%S') + '.log'
 
 
 class JupyterServer:
@@ -212,6 +220,18 @@ def copy_for_reprocessing(notebook: str, output_folder: str | None = None) -> st
     if not os.path.isfile(new_filename):
         shutil.copy(notebook, new_filename)
     return new_filename
+
+
+def notebook_html(notebook: str) -> str:
+    """Export a notebook, without running it, to an html file in the temp folder, returning its name.
+    The same file is overwritten each time, as notebooks with plots can be large."""
+    import nbformat
+    from nbconvert import HTMLExporter
+    body, _ = HTMLExporter().from_notebook_node(nbformat.read(notebook, as_version=4))
+    filename = os.path.join(temp_dir('mmg_notebook_html'), 'notebook.html')
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write(body)
+    return filename
 
 
 def terminal_command() -> list[str] | None:

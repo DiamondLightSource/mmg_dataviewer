@@ -9,7 +9,8 @@ from tkinter.messagebox import askyesnocancel, showerror
 import hdfmap
 from hdfmap import create_nexus_map
 
-from mmg_toolbox.utils.env_functions import get_scan_notebooks, TMPDIR
+from mmg_toolbox.utils.env_functions import get_scan_notebooks
+from mmg_tempdir import temp_dir
 from ..misc.functions import post_right_click_menu, show_error
 from ..misc.logging import create_logger
 from ..misc.config import get_config, C
@@ -148,17 +149,11 @@ class NexusDetails:
         create_metadata_selector(hdf_map, self.root, self.config)
 
     def run_notebook(self):
-        from mmg_toolbox.utils.nb_runner import view_jupyter_notebook, view_notebook_html
+        from ..misc.jupyter import view_notebook
         notebook = self.notebook.get()
         if notebook not in self.notebooks:
             return
-        filename = self.notebooks[notebook]
-        html = filename.replace('.ipynb', '.html')
-        if os.path.isfile(html):
-            view_jupyter_notebook(html)
-        else:
-            # generate html in TMP
-            view_notebook_html(filename)
+        view_notebook(self.notebooks[notebook], self.root)
 
     def reprocess_notebook(self):
         """Copy notebook to processing folder and open the copy in Jupyter"""
@@ -177,7 +172,7 @@ class NexusDetails:
         if response is None:
             return
         try:
-            new_filename = copy_for_reprocessing(filename, output_folder=None if response else TMPDIR)
+            new_filename = copy_for_reprocessing(filename, output_folder=None if response else temp_dir('mmg_notebooks'))
         except Exception as e:
             showerror('Jupyter', str(e), parent=self.root)
             return

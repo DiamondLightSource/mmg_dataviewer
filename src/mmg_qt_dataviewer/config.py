@@ -4,11 +4,12 @@ Configuration options, shared with the tk dataviewer (same config file)
 import os
 import json
 
-from mmg_toolbox.utils.env_functions import TMPDIR, get_beamline, get_user
+from mmg_toolbox.utils.env_functions import get_beamline, get_user
+from mmg_tempdir import temp_dir
 import mmg_toolbox.beamline_metadata.config as beamline_config
 
 BEAMLINE_CONFIG = beamline_config.BEAMLINE_CONFIG
-CONFIG_FILE = os.path.join(TMPDIR, f'mmg_config_{get_user()}.json')
+CONFIG_FILE = os.path.join(temp_dir(), f'mmg_config_{get_user()}.json')
 COLORMAPS = ['viridis', 'twilight', 'plasma', 'inferno', 'Greys', 'Blues', 'hot', 'jet', 'rainbow', 'Spectral']
 
 

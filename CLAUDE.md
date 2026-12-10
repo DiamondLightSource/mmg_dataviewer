@@ -38,7 +38,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 - `cli.py`: `run(*args)` opens TitleWindow for a beamline, DataViewer for a folder, or NexusViewer for a file. It applies the saved theme first.
 - `config.py`:
   - `C` holds the key names. Also provides `get_config(beamline)`, `save_config` and `BEAMLINE_CONFIG`.
-  - **It shares the config file with the tk app** (`$TMPDIR/mmg_config_{user}.json`), so new keys must not break tk.
+  - **It shares the config file with the tk app** (`temp_dir()/mmg_config_{user}.json`), so new keys must not break tk.
 - `style.py`: theming and layout helpers. Use these rather than hand-rolled styling.
   - `THEMES` holds the light/dark colours; `CURRENT` is the active palette. `STYLESHEET` is QSS with `{}` placeholders.
   - `apply_theme(app, theme)` sets Fusion, the palette, the QSS and matplotlib `rcParams`, and restyles open `PlotCanvas` widgets.
@@ -86,10 +86,17 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
   - `editors.py` (Python editor, log viewer), `config_editor.py`, `visits.py` and `processing.py` (script/notebook templates from mmg_toolbox).
   - `jupyter.py`: `open_in_jupyter(parent, path)` opens a notebook or folder in Jupyter and shows a `JupyterWindow` with the server's status, address and log. Also `ask_open_notebook` (after creating a notebook), `open_notebook_file` and `stop_jupyter`.
 
+## Temporary files (`src/mmg_tempdir/`, used by both GUIs and mmg_jupyter)
+
+- **Never write to `tempfile.gettempdir()`, `/tmp` or mmg_toolbox's `TMPDIR` directly.** Use `temp_dir()` for per-user file names (e.g. `mmg_config_{user}.json`), or `temp_dir(name)` for a per-user subfolder `{name}_{user}`.
+  - A shared name like `/tmp/mmg_qt_dataviewer_icons` belongs to whoever created it first, and other users then get PermissionError.
+  - If the system temp folder isn't writable, files go to `~/.cache/mmg_dataviewer`. Home quotas are small, so only write small files there and overwrite rather than accumulate (`notebook_html` reuses one file; `log_filename` removes the user's Jupyter logs after 30 days).
+- Writes that only help the look (e.g. `style.icon_files`) catch OSError so the app still starts.
+
 ## Jupyter (`src/mmg_jupyter/`, used by both GUIs)
 
 - No GUI code. `start_or_find(path)` reuses a running server whose root contains `path` (returns a URL), or starts a `JupyterServer` (returns it). The GUIs poll `server.url()` from a timer, then open the browser.
-- Servers start with `--no-browser` in their own session, with output in `$TMPDIR/mmg_jupyter_{user}_{time}.log`. Never send the output to `DEVNULL`: a missing `notebook` package then failed silently.
+- Servers start with `--no-browser` in their own session, with output in `temp_dir()/mmg_jupyter_{user}_{time}.log`. Never send the output to `DEVNULL`: a missing `notebook` package then failed silently.
 - `notebook>=7` is a required dependency.
 - `running_servers()` reads the runtime files itself and keeps only servers on this host that answer `/api/status`. The runtime folder is in the shared home directory, so it also holds the user's **JupyterHub** server (e.g. `http://jupyter-<user>:8888/user/<user>/`, root `/`). Its pid can match an unrelated local process, so don't use jupyter_server's `list_running_servers` (which also deletes files whose pid isn't local) or `os.kill`. `stop_servers` uses `POST /api/shutdown`.
 - `open_terminal(directory)` and `follow_log_in_terminal(log)` try gnome-terminal, konsole, xfce4-terminal and xterm, and raise `JupyterError` if none is found.

@@ -606,15 +606,10 @@ class JupyterFolderTreeViewFrame(FolderTreeViewFrame):
 
 
     def open_jupyter_html(self):
-        from mmg_toolbox.utils.nb_runner import view_jupyter_notebook, view_notebook_html
+        from ..misc.jupyter import view_notebook
 
         filename, foldername = self.get_filepath()
         if filename:
-            html = filename.replace('.ipynb', '.html')
-            if os.path.isfile(html):
-                view_jupyter_notebook(html)
-            else:
-                # generate html in TMP
-                view_notebook_html(filename)
+            view_notebook(filename, self.root)
 
 
