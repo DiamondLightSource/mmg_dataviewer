@@ -129,6 +129,18 @@ def ask_open_notebook(filename: str, parent: tk.Misc | None = None):
         open_in_jupyter(filename, parent)
 
 
+def view_notebook(notebook: str, parent: tk.Misc | None = None):
+    """Open a notebook's html (exported to the temp folder if there isn't one beside it) in the browser"""
+    html = os.path.splitext(notebook)[0] + '.html'
+    try:
+        if not os.path.isfile(html):
+            html = mmg_jupyter.notebook_html(notebook)
+    except Exception as e:
+        showerror('Notebook', f"Can't create html for {notebook}:\n{e}", parent=parent)
+        return
+    webbrowser.open_new_tab('file://' + os.path.abspath(html))
+
+
 def stop_jupyter(parent: tk.Misc | None = None):
     """Stop the user's Jupyter servers, after confirming"""
     servers = mmg_jupyter.running_servers()

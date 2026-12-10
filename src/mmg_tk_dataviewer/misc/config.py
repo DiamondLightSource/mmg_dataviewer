@@ -6,7 +6,8 @@ from __future__ import annotations
 import os
 import json
 
-from mmg_toolbox.utils.env_functions import TMPDIR, get_beamline, get_user, check_file_access
+from mmg_toolbox.utils.env_functions import get_beamline, get_user, check_file_access
+from mmg_tempdir import temp_dir
 import mmg_toolbox.beamline_metadata.config as beamline_config
 
 
@@ -34,10 +35,10 @@ class C(beamline_config.C):
     current_nb = 'current_nb'
 
 
-# config name (saved in TMPDIR)
+# config name (saved in temp_dir(), shared with the Qt dataviewer)
 USER = get_user()
 TMPFILE = f'mmg_config_{USER}.json'
-CONFIG_FILE = os.path.join(TMPDIR, TMPFILE)
+CONFIG_FILE = os.path.join(temp_dir(), TMPFILE)
 SMALL_SCREEN_HEIGHT = 800  # pixels, reduce size if screen smaller than this
 TEXT_WIDTH = 50  # Determines the width of text areas in DataViewer in characters
 TEXT_HEIGHT = 25  # Determines height of text area in Dataviewer in lines
