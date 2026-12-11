@@ -105,7 +105,9 @@ def experiment(tmp_path_factory):
 @pytest.fixture(scope='module')
 def app():
     from mmg_qt_dataviewer.common import get_app
-    return get_app()
+    app = get_app()
+    app.setProperty('running', True)  # so show_window doesn't start an event loop that would block the tests
+    return app
 
 
 @pytest.fixture
@@ -337,6 +339,440 @@ def test_xmcd_visualiser(app, xas_experiment, config):
     window.browser.tree.topLevelItem(5).setSelected(True)
     window.browser.pairRequested.emit()
     assert len(window.pairs) == 3
+    window.close()
+
+
+def make_msmapper_volume(filename: str, q_space: bool = False):
+    """
+    Write an msmapper output file: a Gaussian peak at (0, 0, 2) of a cubic a=4A cell, at 8 keV.
+    Volume_HKL, or if q_space Volume_Q, with the same volume on x, y, z axes in Å⁻¹ (Q = 2pi/4 hkl)
+    """
+    import h5py
+    import numpy as np
+    h = np.linspace(-0.05, 0.05, 41)
+    k = np.linspace(-0.05, 0.05, 41)
+    l = np.linspace(1.95, 2.05, 41)
+    hh, kk, ll = np.meshgrid(h, k, l, indexing='ij')
+    peak = 1e13 * np.exp(-(hh ** 2 + kk ** 2 + (ll - 2) ** 2) / (2 * 0.01 ** 2))
+    volume = peak + np.random.default_rng(1).uniform(0.5, 1.5, hh.shape) * 1e8
+    with h5py.File(filename, 'w') as nx:
+        if q_space:
+            space = nx.create_group('processed/q_space')
+            space['x-axis'], space['y-axis'], space['z-axis'] = (2 * np.pi / 4 * axis for axis in (h, k, l))
+        else:
+            space = nx.create_group('processed/reciprocal_space')
+            space['h-axis'], space['k-axis'], space['l-axis'] = h, k, l
+        space['volume'], space['weight'] = volume, np.ones_like(volume)
+        entry = nx.create_group('entry0')
+        for group, nx_class in ((nx['processed'], 'NXentry'), (space, 'NXdata'), (entry, 'NXentry')):
+            group.attrs['NX_class'] = nx_class  # NeXus classes, as in real msmapper files, for the NeXus viewer
+        space.attrs['signal'] = 'volume'
+        nx.attrs['default'] = 'processed'
+        nx['processed'].attrs['default'] = space.name.split('/')[-1]
+        entry['scan_command'] = 'scan hkl [0, 0, 1.95] [0, 0, 2.05] [0, 0, 0.0025] pil 1'
+        entry['sample/name'] = 'test crystal'
+        entry['sample/unit_cell'] = [[4., 4., 4., 90., 90., 90.]]
+        entry['sample/beam/incident_energy'] = 8.
+        entry['instrument/temperature_controller/Tsample'] = 300.
+        detector = entry.create_group('instrument/pil')
+        detector.attrs['NX_class'] = 'NXdetector'
+        detector['module/fast_pixel_direction'] = 0.172
+        detector['transformations/origin_offset'] = 565.
+
+
+def test_msmapper_analysis(tmp_path):
+    """Peak, cuts, fits, |Q| and two-theta of a volume, and saving them back to the file"""
+    import h5py
+    from mmg_qt_dataviewer.msmapper import analysis as a
+
+    filename = str(tmp_path / '1_msmapper.nxs')
+    make_msmapper_volume(filename)
+    result = a.analyse(a.load_volume(filename))
+    assert result.is_peak
+    assert result.max_index == (20, 20, 20)
+    assert np.allclose(result.peak_position, [0, 0, 2])
+    assert set(result.fits) == {'h', 'k', 'l', 'q', 'tth'}
+    assert result.fits['l'].results()['center'] == pytest.approx(2, abs=1e-3)
+    # Q includes 2pi: |Q| = 2pi * 2 / 4A, and two-theta for d = 2A at 8 keV
+    assert result.fits['q'].results()['center'] == pytest.approx(np.pi, abs=0.01)
+    assert result.fits['tth'].results()['center'] == pytest.approx(45.59, abs=0.1)
+    assert result.image(0).shape == (41, 41)
+    assert len(result.fit_table()) == 5
+    a.save_analysis(result)
+    a.save_analysis(result)  # replaces the earlier analysis
+    with h5py.File(filename) as nx:
+        assert nx['analysis/l_axis/fit'].shape == (41,)
+        assert 'peak_fit' in nx['analysis']
+
+    bean = a.Inputs(region=a.parse_list('[1, 2, 3, 4]')).bean(['1.nxs'], 'out.nxs', step=[0.001, 0.002, 0.003])
+    assert bean['step'] == [0.001, 0.002, 0.003] and bean['region'] == [1, 2, 3, 4]
+    assert 'start' not in bean and 'thirdAxis' not in bean
+    assert a.Inputs(step=[0.01]).bean(['1.nxs'], 'out.nxs', step=[0.001])['step'] == [0.01]
+    with pytest.raises(ValueError):
+        a.Inputs().bean(['1.nxs'], 'out.nxs')
+    assert a.parse_list(' ') is None and a.parse_list('1 0 0') == [1., 0., 0.]
+    assert a.parse_parameters(' ') is None
+    assert a.parse_parameters('p1_center=2, bkg_slope = 0;') == {'p1_center': 2., 'bkg_slope': 0.}
+    for bad in ('p1_center', 'p1_center=two', '=2'):
+        with pytest.raises(ValueError):
+            a.parse_parameters(bad)
+    assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_msmapper.nxs'
+    assert a.output_path('/p', [5], '{first}_{last}_{scans}.nxs') == '/p/5_5_5.nxs'
+    with pytest.raises(ValueError):
+        a.output_path('/p', [5], '{scan}.nxs')
+    assert np.allclose(result.volume.step, 0.0025)  # make_msmapper_volume: 41 points over 0.1 r.l.u.
+    assert 'Step (voxel size): dh, dk, dl = (0.0025, 0.0025, 0.0025)' in result.summary()
+
+    # voxel indexes -> Cartesian Q, for the 3D isosurface
+    v = result.volume
+    ends = a.voxel_coordinates(v, [[0, 0, 0], [40, 40, 40], [20, 20, 20]])
+    q = 2 * np.pi / 4  # a* of a cubic a=4A cell
+    assert np.allclose(np.abs(ends[0]), [0.05 * q, 0.05 * q, 1.95 * q])
+    assert np.allclose(np.abs(ends[1]), [0.05 * q, 0.05 * q, 2.05 * q])
+    assert np.linalg.norm(ends[2]) == pytest.approx(np.pi)
+    assert a.coordinate_label(v) == 'Qx, Qy, Qz (Å⁻¹)'
+    assert a.coordinate_label(v, cartesian=False) == 'h, k, l (r.l.u.)'
+    assert np.allclose(a.voxel_coordinates(v, [[0, 0, 0]], cartesian=False), [[-0.05, -0.05, 1.95]])
+    assert np.allclose(a.hkl_directions(v), np.eye(3)) and np.allclose(a.hkl_directions(v, False), np.eye(3))
+    levels = [level for _, level in a.iso_levels(result)]
+    assert levels == sorted(levels, reverse=True) and levels[0] == pytest.approx(0.5 * v.volume.max())
+    assert a.default_step((41, 41, 41)) == 1 and a.default_step((300, 300, 300), 2_000_000) == 3
+
+    # slices through the volume
+    assert a.slice_range(41, 20, 1) == slice(20, 21) and a.slice_range(41, 20, 3) == slice(19, 22)
+    assert a.slice_range(41, 0, 5) == slice(0, 5) and a.slice_range(41, 40, 5) == slice(36, 41)
+    assert a.slice_range(10, 5, 100) == slice(0, 10)
+    s = a.volume_slice(result, 2, 20)  # l = 2, through the peak
+    assert s.image.shape == s.x.shape == s.y.shape == (41, 41)
+    assert np.allclose(s.image, v.volume[:, :, 20]) and s.title == 'l = 2'
+    assert np.unravel_index(s.image.argmax(), s.image.shape) == (20, 20)
+    s3 = a.volume_slice(result, 0, 20, width=3)
+    assert np.allclose(s3.image, v.volume[19:22].sum(axis=0)) and '3 slices summed' in s3.title
+    sq = a.volume_slice(result, 2, 20, q=True)  # cubic a=4: Qx = 2pi/4 h
+    assert np.allclose(sq.x[:, 0], 2 * np.pi / 4 * v.axes[0]) and sq.xlabel.startswith('Q$_x$')
+    assert sq.position == 'Qz = 3.142 Å⁻¹' and 'not a plane' not in sq.title
+
+    # non-orthogonal cells: Q = B.hkl (Busing & Levy), so |a*| = |b*| = 4pi / (sqrt(3) a) for hexagonal
+    import dataclasses
+    hexagonal = dataclasses.replace(v, unit_cell=np.array([3., 3., 5., 90., 90., 120.]))
+    astar, bstar, cstar = a.q_matrix(hexagonal)
+    assert np.linalg.norm(astar) == pytest.approx(4 * np.pi / (np.sqrt(3) * 3))
+    assert np.linalg.norm(bstar) == pytest.approx(np.linalg.norm(astar))
+    assert np.allclose(cstar, [0, 0, 2 * np.pi / 5]) and astar[1] == astar[2] == 0
+    hex_result = a.analyse(hexagonal, fit=False)
+    assert 'not a plane' not in a.volume_slice(hex_result, 2, 20, q=True).title  # constant l is constant Qz
+    assert 'not a plane of constant Qx' in a.volume_slice(hex_result, 0, 20, q=True).title
+
+    # Volume_Q: the volume is in q_space, already in Q, so there's no hkl to Q conversion
+    q_file = str(tmp_path / 'q_msmapper.nxs')
+    make_msmapper_volume(q_file, q_space=True)
+    qv = a.load_volume(q_file)
+    assert qv.axis_names == ['Qx', 'Qy', 'Qz'] and not qv.is_hkl and not a.has_q(qv)
+    assert np.allclose(qv.volume, v.volume)
+    assert a.coordinate_label(qv) == 'Qx, Qy, Qz (Å⁻¹)' and a.hkl_directions(qv) is None
+    assert np.allclose(a.voxel_coordinates(qv, [[20, 20, 20]]), [[0, 0, np.pi]])
+    q_result = a.analyse(qv, fit=False)
+    assert q_result.is_peak and np.allclose(q_result.peak_position, [0, 0, np.pi], atol=1e-3)
+    assert np.allclose([q.max() for q in q_result.q], [qv.axes[0].max(), qv.axes[1].max(), qv.axes[2].max()])
+    assert q_result.q_bins[np.argmax(q_result.q_mean)] == pytest.approx(np.pi, abs=0.01)
+    with h5py.File(q_file, 'a') as hdf:
+        del hdf['processed/q_space']
+    with pytest.raises(KeyError, match='No msmapper volume'):
+        a.load_volume(q_file)
+
+    h, k, l = a.hkl_directions(hexagonal)  # a* and b* at 60 degrees in Q, along x, y, z in hkl
+    assert np.dot(h, k) == pytest.approx(0.5) and np.allclose(l, [0, 0, 1])
+    assert np.allclose(a.hkl_directions(hexagonal, cartesian=False), np.eye(3))
+
+
+FAKE_MSMAPPER = '''
+import sys, json
+import numpy as np
+import h5py
+bean = json.load(open(sys.argv[sys.argv.index('-bean') + 1]))
+print('fake msmapper', bean['outputMode'])
+if bean['outputMode'] == 'Coords_HKL':
+    with h5py.File(bean['output'], 'w') as nx:
+        nx['processed/reciprocal_space/coordinates'] = [[0.001 * n, 0, 2] for n in range(len(bean['pixelIndexes']))]
+else:
+    make_msmapper_volume(bean['output'], q_space=bean['outputMode'] == 'Volume_Q')
+'''
+
+
+@pytest.fixture
+def exec_path(tmp_path):
+    """A folder that can run scripts: tmp_path, or a temporary folder in tests/ if /tmp is mounted noexec"""
+    import pathlib
+    import tempfile
+    probe = tmp_path / 'probe.sh'
+    probe.write_text('#!/bin/sh\n')
+    probe.chmod(0o755)
+    if os.access(probe, os.X_OK):  # False on a noexec filesystem
+        yield tmp_path
+        return
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as folder:
+        yield pathlib.Path(folder)
+
+
+def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
+    """Run a fake msmapper from the window: pixel step, then the volume, then the analysis"""
+    import sys
+    import inspect
+    from mmg_qt_dataviewer.msmapper import MsMapperWindow
+    from mmg_qt_dataviewer.processing import processing_menu
+
+    assert 'MSMapper' in processing_menu(None, config, lambda: experiment)
+    fake = exec_path / 'msmapper'
+    fake.write_text(f"#!{sys.executable}\n{inspect.getsource(make_msmapper_volume)}\n{FAKE_MSMAPPER}")
+    fake.chmod(0o755)
+    window = MsMapperWindow(config, [1001, 1002], experiment)
+    window.correct.setChecked(False)  # the generated scans aren't i16 files
+    window.msmapper.setText(str(fake))
+    window.proc_dir.setText(str(tmp_path / 'processing'))
+    questions = []
+    window.ask = lambda question, action: questions.append(action) or answer
+    answer = False  # don't create the missing processing folder
+    window.run()
+    assert questions == ['Create folder'] and window.process is None
+    assert not os.path.exists(tmp_path / 'processing')
+    answer = True
+    window.run()
+    for _ in range(5):  # pixel step, then the volume
+        if window.process is None:
+            break
+        assert window.process.waitForFinished(60000), window.console.toPlainText()
+        app.processEvents()
+    output = str(tmp_path / 'processing' / '1001-1002_msmapper.nxs')
+    assert os.path.isfile(output), window.console.toPlainText()
+    assert window.result is not None and window.result.is_peak, window.console.toPlainText()
+    assert window.result.volume.filename == output
+    assert window.output_file() == output
+    assert window.open_nexus_viewer().filename == output
+    assert window.view_first_scan().filename == window.scan_files()[0]
+    assert 'All scans' not in [b.text() for b in window.range.findChildren(QtWidgets.QPushButton)]
+    assert 'Pixel step' in window.console.toPlainText()
+    assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_msmapper_bean.json'))
+    assert window.table.rowCount() == 5
+    assert window.step_label.text().startswith('Step: dh, dk, dl = (') and 'pixel step' in window.step_label.text()
+    # multipeakfit options: make_msmapper_volume's peak is a Gaussian with sigma 0.01
+    window.n_peaks.setValue(1)
+    window.peak_model.setCurrentText('gaussian')
+    window.background_model.setCurrentText('linear')
+    window.fit_method.setCurrentIndex(window.fit_method.findData('nelder'))
+    window.fix_parameters.setText('p1_sigma=0.01')
+    window.reanalyse()
+    options = window.result.fit_options
+    assert (options['npeaks'], options['model'], options['background'], options['method']) == \
+           (1, 'gaussian', 'linear', 'nelder')
+    assert options['fix_parameters'] == {'p1_sigma': 0.01} and options['initial_parameters'] is None
+    assert window.result.fits['l'].results()['p1_sigma'] == pytest.approx(0.01)
+    assert window.table.rowCount() == 5
+    window.peak_power.setText('strong')
+    with pytest.raises(ValueError, match='Peak power'):
+        window.reanalyse()
+    window.peak_power.clear()
+    window.fit.setChecked(False)
+    assert not window.peak_model.isEnabled()
+    window.fit.setChecked(True)
+    questions.clear()
+    answer = False  # don't overwrite the output
+    window.run()
+    assert questions == ['Overwrite'] and window.process is None
+    assert window.plots['Cuts'].ax.get_lines()
+    window.log_scale['Images'].setChecked(True)
+    slices = window.slices
+    assert slices.axis.currentText() == 'l' and slices.index.value() == 20  # starts at the peak
+    assert slices.coordinates.currentText() == 'HKL' and slices.plot.ax.collections
+    slices.coordinates.setCurrentIndex(1)  # Q
+    assert [slices.axis.itemText(i) for i in range(3)] == ['Qx', 'Qy', 'Qz']
+    assert slices.value.text() == 'Qz = 3.142 Å⁻¹'
+    slices.axis.setCurrentIndex(0)
+    slices.n_sum.setValue(41)  # the whole volume: the slider can only be in the middle
+    assert (slices.slider.minimum(), slices.slider.maximum(), slices.index.value()) == (20, 20, 20)
+    slices.n_sum.setValue(5)
+    assert (slices.slider.minimum(), slices.slider.maximum()) == (2, 38)
+    slices.n_sum.setValue(3)
+    slices.colormap.setCurrentText('Greys')
+    slices.vmin.setText('1e8')
+    slices.log.setChecked(True)
+    slices.slider.setValue(5)
+    assert slices.index.value() == 5 and not slices.error.text()
+    assert slices.plot.ax.get_xlabel().startswith('Q$_y$') and '3 slices summed' in slices.plot.ax.get_title()
+    slices.vmax.setText('lots')
+    slices.redraw()
+    assert 'should be a number' in slices.error.text()
+    slices.coordinates.setCurrentIndex(0)  # still redraws, with an automatic maximum
+    assert slices.axis.currentText() == 'h' and slices.value.text().startswith('h = ')
+    assert slices.plot.ax.get_xlabel().startswith('k-axis') and 'should be a number' in slices.error.text()
+    slices.vmax.clear()
+    slices.redraw()
+    assert not slices.error.text()
+    window.save_analysis()
+    assert os.path.getsize(window.export_volume(str(tmp_path / 'volume.vts'))) > 0
+    window.tabs.setCurrentWidget(window.tab3d)  # the 3D view, or the install hint without pyqtgraph
+    app.processEvents()
+
+    # Volume_Q: msmapper writes the volume to /processed/q_space, with x, y, z axes already in Q
+    window.output_mode.setCurrentText('Volume_Q')
+    window.output.setText(str(tmp_path / 'processing' / 'q_msmapper.nxs'))
+    window.run()
+    for _ in range(5):
+        if window.process is None:
+            break
+        assert window.process.waitForFinished(60000), window.console.toPlainText()
+        app.processEvents()
+    assert window.result.volume.filename == window.output.text(), window.console.toPlainText()
+    assert window.result.volume.axis_names == ['Qx', 'Qy', 'Qz'] and window.result.is_peak
+    assert window.step_label.text().startswith('Step: dQx, dQy, dQz = (')
+    window.close()
+
+
+def test_msmapper_check_scan(tmp_path):
+    """The scan summary: hkl, detector, energy, unit cell and two-theta from the diffractometer's delta and gamma"""
+    import h5py
+    from mmg_qt_dataviewer.msmapper import analysis as a
+    filename = str(tmp_path / '1234.nxs')
+    with h5py.File(filename, 'w') as nx:
+        sample = nx.create_group('entry/instrument/diffractometer_sample')
+        sample['h'], sample['k'], sample['l'] = np.zeros(5), np.full(5, -2.), np.linspace(4.9, 5.1, 5)
+        sample['delta'], sample['gam'] = np.full(5, 60.), np.full(5, 60.)
+        nx['entry/sample/beam/incident_energy'] = [12.]
+        nx['entry/scan_command'] = 'scan hkl [0, -2, 4.9] [0, -2, 5.1] [0, 0, 0.05] pil3_100k 1'
+        nx['entry/sample/unit_cell'] = [[3.904, 3.904, 3.904, 90., 90., 90.]]
+        detector = nx.create_group('entry/instrument/pil3_100k')
+        detector.attrs['NX_class'] = 'NXdetector'
+        detector['data'] = np.zeros((5, 4, 6))
+    check = a.check_scan(filename)
+    assert check.scan_command.startswith('scan hkl [0, -2, 4.9]')
+    assert check.energy == 12 and np.allclose(check.unit_cell, [3.904, 3.904, 3.904, 90, 90, 90])
+    assert check.two_theta == pytest.approx(75.522, abs=1e-3)  # cos(2theta) = cos(60) cos(60)
+    summary = check.summary()
+    assert 'Scan command: scan hkl [0, -2, 4.9]' in summary
+    assert 'Energy: 12.000 keV' in summary and 'Two-theta: 75.522°' in summary
+    assert 'Unit cell: 3.904, 3.904, 3.904, 90.00, 90.00, 90.00' in summary
+    assert 'Dataset shape: (5, 4, 6), centre: [2, 2, 3]' in summary
+    bare = str(tmp_path / 'bare.nxs')
+    with h5py.File(bare, 'w') as nx:
+        nx.create_group('entry')
+    summary = a.check_scan(bare).summary()
+    assert 'Scan command: ?' in summary and 'Energy: ?' in summary and 'Unit cell: ?' in summary and 'Two-theta: ?' in summary
+
+
+def test_msmapper_cli(app, experiment, tmp_path):
+    """msmapper-qt: scan files, or a folder and scan numbers, and a beamline"""
+    from mmg_qt_dataviewer.cli import msmapper_args, run_msmapper
+    files = [os.path.join(experiment, f"i16-{n}.nxs") for n in (1001, 1002)]
+    assert msmapper_args(*files) == ('', experiment, [1001, 1002])
+    assert msmapper_args('i16', experiment, '1003', '-1') == ('i16', experiment, [1003, -1])
+    assert msmapper_args() == ('', '', [])
+    with pytest.raises(ValueError, match='Not a scan file'):
+        msmapper_args(str(tmp_path / 'missing.nxs'))
+    other = tmp_path / 'other'
+    other.mkdir()
+    with pytest.raises(ValueError, match='one folder'):
+        msmapper_args(files[0], str(other))
+    window = run_msmapper('i16', *files)
+    assert window.data_dir.text() == experiment and window.range.scan_numbers() == [1001, 1002]
+    assert window.scan_files() == files
+    assert window.proc_dir.text() == os.path.join(experiment, 'processing')
+    window.close()
+
+
+def test_msmapper_export(tmp_path):
+    """Isosurface meshes as OBJ and PLY, and the volume as a VTK structured grid, read back"""
+    from mmg_qt_dataviewer.msmapper import analysis as a, export
+    verts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1.5]])
+    faces = np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]])
+    export.write_mesh(str(tmp_path / 'mesh.obj'), verts, faces, 'a\nb')
+    lines = (tmp_path / 'mesh.obj').read_text().splitlines()
+    assert lines[:2] == ['# a', '# b'] and lines[5] == 'v 0 0 1.5' and lines[-1] == 'f 2 3 4'
+    export.write_mesh(str(tmp_path / 'mesh.ply'), verts, faces, 'a')
+    data = (tmp_path / 'mesh.ply').read_bytes()
+    header, body = data.split(b'end_header\n')
+    assert b'element vertex 4' in header and b'element face 4' in header and b'comment a' in header
+    assert np.allclose(np.frombuffer(body[:48], '<f4').reshape(4, 3), verts)
+    triangles = np.frombuffer(body[48:], dtype=[('n', 'u1'), ('index', '<i4', (3,))])
+    assert (triangles['n'] == 3).all() and (triangles['index'] == faces).all()
+    with pytest.raises(ValueError, match='.obj or .ply'):
+        export.write_mesh(str(tmp_path / 'mesh.stl'), verts, faces)
+
+    filename = str(tmp_path / '1_msmapper.nxs')
+    make_msmapper_volume(filename)
+    volume = a.load_volume(filename)
+    for cartesian in (True, False):
+        vts = str(tmp_path / f"volume_{cartesian}.vts")
+        export.write_vts(vts, volume, cartesian)
+        intensity, points, shape = export.read_vts(vts)
+        assert shape == volume.volume.shape
+        assert np.allclose(intensity.reshape(shape, order='F'), volume.volume, rtol=1e-6)
+        index = (3, 7, 30)  # the first axis changes fastest
+        n = index[0] + shape[0] * (index[1] + shape[1] * index[2])
+        assert np.allclose(points[n], a.voxel_coordinates(volume, [index], cartesian)[0], atol=1e-5)
+    import dataclasses
+    hexagonal = dataclasses.replace(volume, unit_cell=np.array([3., 3., 5., 90., 90., 120.]))
+    export.write_vts(str(tmp_path / 'hex.vts'), hexagonal)
+    points = export.read_vts(str(tmp_path / 'hex.vts'))[1]
+    assert np.allclose(points[-1], a.voxel_coordinates(hexagonal, [[40, 40, 40]])[0], atol=1e-5)
+
+
+def test_msmapper_3d(app, tmp_path):
+    """Isosurface mesh of the volume (needs the optional pyqtgraph extra), and the 3D tab without pyqtgraph"""
+    pytest.importorskip('pyqtgraph')
+    from mmg_qt_dataviewer.msmapper import analysis as a, view3d
+
+    filename = str(tmp_path / '1_msmapper.nxs')
+    make_msmapper_volume(filename)
+    result = a.analyse(a.load_volume(filename), fit=False)
+    verts, faces = view3d.compute_mesh(result, 0.5 * result.volume.volume.max())
+    assert len(faces) > 0
+    assert np.linalg.norm(verts.mean(axis=0)) == pytest.approx(np.pi, abs=0.01)  # centred on (0, 0, 2)
+    assert np.ptp(verts, axis=0).max() < 0.1  # a small surface around the peak
+    assert len(view3d.compute_mesh(result, 2 * result.volume.volume.max())[1]) == 0
+    assert view3d.volume_edges(result.volume).shape == (24, 3)
+    lines, labels = view3d.axes_labels(result.volume)
+    assert lines.shape[1] == 3 and len(lines) % 2 == 0
+    names = {text: pos for pos, text in labels if 'Å⁻¹' in text}
+    assert list(names) == ['Qx (Å⁻¹)', 'Qy (Å⁻¹)', 'Qz (Å⁻¹)']
+    edges = view3d.volume_edges(result.volume)
+    centre = (edges.min(axis=0) + edges.max(axis=0)) / 2
+    assert names['Qz (Å⁻¹)'][2] == pytest.approx(centre[2])  # names beside the middle of each axis
+    lines, labels = view3d.hkl_triad(result.volume)
+    assert lines.shape == (18, 3) and [text for _, text in labels] == ['h', 'k', 'l']
+    lines, labels = view3d.axes_labels(result.volume, cartesian=False)
+    assert [text for _, text in labels if 'r.l.u.' in text] == ['h (r.l.u.)', 'k (r.l.u.)', 'l (r.l.u.)']
+    assert np.allclose(view3d.compute_mesh(result, 0.5 * result.volume.volume.max(), cartesian=False)[0].mean(axis=0),
+                       [0, 0, 2], atol=0.01)
+    try:
+        widget = view3d.Isosurface3D()
+    except Exception as e:  # no OpenGL offscreen
+        pytest.skip(f"OpenGL unavailable: {e}")
+    widget.set_result(result)
+    assert widget.coords.isEnabled() and widget.cartesian
+    widget.coords.setCurrentIndex(1)
+    texts = [label.text for label, _ in widget.labels]
+    assert not widget.cartesian and {'h (r.l.u.)', 'k (r.l.u.)', 'l (r.l.u.)', 'h', 'k', 'l'} <= set(texts)
+    assert 'h, k, l (r.l.u.)' in widget.info.text()
+    assert widget.levels.count() == len(a.iso_levels(result))
+    widget.opacity.setValue(50)
+    widget.step.setValue(2)
+    assert widget.save_mesh(str(tmp_path / 'iso.ply')) and os.path.getsize(tmp_path / 'iso.ply') > 0
+    assert widget.save_volume(str(tmp_path / 'iso.vts'))
+    assert view3d.export.read_vts(str(tmp_path / 'iso.vts'))[2] == result.volume.volume.shape
+    try:
+        filename = widget.save_image(str(tmp_path / 'isosurface.png'))
+    except RuntimeError as e:  # offscreen Qt may not have a working OpenGL framebuffer
+        pytest.skip(str(e))
+    assert os.path.getsize(filename) > 0
+
+
+def test_msmapper_3d_hint(app, config, monkeypatch):
+    """Without pyqtgraph the 3D tab shows how to install it"""
+    from mmg_qt_dataviewer.msmapper import MsMapperWindow, view3d
+    monkeypatch.setattr(view3d, 'available', lambda: False)
+    window = MsMapperWindow(config)
+    window.tabs.setCurrentWidget(window.tab3d)
+    assert window.view3d is None
+    assert 'pip install' in window.tab3d.findChild(QtWidgets.QLabel).text()
     window.close()
 
 

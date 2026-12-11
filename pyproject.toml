@@ -37,9 +37,14 @@ Documentation = "https://diamondlightsource.github.io/mmg_toolbox"
 [project.scripts]
 dataviewer = "mmg_tk_dataviewer:cli_run"
 dataviewer-qt = "mmg_qt_dataviewer:cli_run"
+msmapper-qt = "mmg_qt_dataviewer:cli_msmapper"
 
 [project.optional-dependencies]
 
+3d = [  # 3D isosurface in the Qt MSMapper window
+    "pyqtgraph>=0.13.7",
+    "PyOpenGL",
+]
 dev = [
     "pytest",
     "scipy-stubs>=1.15.3.0",

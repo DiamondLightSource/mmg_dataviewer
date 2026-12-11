@@ -1,9 +1,14 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Tests](https://github.com/DiamondLightSource/mmg_tk_dataviewer/actions/workflows/tests.yml/badge.svg)](https://github.com/DiamondLightSource/mmg_tk_dataviewer/actions/workflows/tests.yml)
 
-# Tk DataViewer for mmg_toolbox
-A simple tkinter dataviewer for NeXus files from beamlines at Diamond Light Source in
+# DataViewer for mmg_toolbox
+Simple dataviewers for NeXus files from beamlines at Diamond Light Source in
 the Magnetic Materials Group, built on [mmg_toolbox](https://github.com/DiamondLightSource/mmg_toolbox).
+
+The package has two GUIs:
+- `dataviewer`: the original tkinter viewer.
+- `dataviewer-qt`: a simpler and more modern PySide6 rewrite of the same windows, with light and dark themes,
+  plus an MSMapper window for reciprocal space mapping (`msmapper-qt`).
 
 ![Data Viewer](docs/images/data_viewer.png)
 
@@ -14,7 +19,7 @@ Documentation   | <https://diamondlightsource.github.io/mmg_toolbox>
 
 
 ### Installation
-*Requires:* Python >=3.11, h5py, matplotlib, pillow, mmg_toolbox
+*Requires:* Python >=3.11, h5py, matplotlib, pillow, mmg_toolbox, PySide6
 ```bash
 python -m pip install git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
 ```
@@ -27,7 +32,7 @@ conda env create -f environment.yaml   # or mamba / micromamba
 conda activate mmg-dataviewer
 ```
 
-### Usage
+### Usage (tkinter)
 ```bash
 $ dataviewer                     # experiment selection window for the default beamline
 $ dataviewer i16                 # experiment selection window for a specific beamline
@@ -43,6 +48,40 @@ from mmg_tk_dataviewer import run, create_data_viewer, create_nexus_viewer
 run()  # same as the dataviewer command
 create_data_viewer('/path/to/experiment')
 create_nexus_viewer('/path/to/scan.nxs')
+```
+
+### Usage (Qt)
+![Qt Data Viewer](docs/images/mmg_qt_dataviewer/data_viewer.png)
+
+```bash
+$ dataviewer-qt                     # experiment selection window for the default beamline
+$ dataviewer-qt i16                 # experiment selection window for a specific beamline
+$ dataviewer-qt /path/to/experiment # data viewer for a folder of NeXus files
+$ dataviewer-qt /path/to/scan.nxs   # NeXus viewer for a single file
+$ dataviewer-qt --help              # list options and available beamlines
+```
+
+The other windows open from the data viewer: Multi-Scan Analysis, XMCD Visualiser, MSMapper and the script editor
+from *Processing*, the file browsers from the menu bar, and Peak Fitting from a plot's *Analyse* menu.
+Change between light and dark themes under *View › Theme*.
+
+#### MSMapper
+The MSMapper window runs the reciprocal space mapping program msmapper on a set of scans, then finds, plots and
+fits the peak in the volume, with slices, a 3D isosurface and export for ParaView or Blender.
+Open it from *Processing › MSMapper* in the data viewer, or directly:
+```bash
+$ msmapper-qt                                 # MSMapper window for the current experiment
+$ msmapper-qt /path/to/1234.nxs /path/to/1235.nxs  # with these scan files (all in one folder)
+$ msmapper-qt /path/to/experiment 1234 1235   # a data folder and scan numbers (-1 for the last scan)
+$ msmapper-qt i16 ...                         # use a beamline's config
+```
+
+Or from Python:
+```python
+from mmg_qt_dataviewer import run, run_msmapper
+
+run('/path/to/experiment')  # same as the dataviewer-qt command
+run_msmapper('/path/to/1234.nxs', '/path/to/1235.nxs')
 ```
 
 ### @DLS
