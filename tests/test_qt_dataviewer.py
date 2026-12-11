@@ -198,16 +198,100 @@ def test_roi_editor(app, config):
         editor.rois()
 
 
-def test_nexus_viewer(app, experiment):
+def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
+    from mmg_qt_dataviewer import nexus_viewer
     from mmg_qt_dataviewer.nexus_viewer import NexusViewer
     viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'))
-    assert viewer.tree.topLevelItemCount() == 1
-    assert viewer.namespace.topLevelItemCount() > 0
+    # Open... starts in the folder of the current file
+    folders = []
+    monkeypatch.setattr(nexus_viewer, 'select_hdf_files', lambda parent, folder: folders.append(folder) or [])
+    viewer.browse()
+    assert folders == [experiment]
+    # edit the path and press Enter to load another file
+    viewer.path.setText(os.path.join(experiment, 'i16-1002.nxs') + ' ')
+    viewer.path.returnPressed.emit()
+    assert viewer.filename == os.path.join(experiment, 'i16-1002.nxs')
+    with pytest.raises(FileNotFoundError):
+        viewer.load_file(str(tmp_path / 'missing.nxs'))
+    assert viewer.filename == os.path.join(experiment, 'i16-1002.nxs')  # still showing the last file
+    assert NexusViewer(config={'current_dir': experiment}).folder() == experiment
+    # each tab reads the file only when it is opened: at first only the HDF Tree
+    assert viewer.loaded == {'HDF Tree'} and viewer.map is None
+    assert viewer.tree.topLevelItemCount() == 1 and viewer.namespace.topLevelItemCount() == 0
+    assert not any(view.toPlainText() for view in viewer.string_views.values())
+    viewer.tabs.setCurrentIndex(1)  # HdfMap
+    assert viewer.namespace.topLevelItemCount() > 0 and viewer.map is not None
+    viewer.tabs.setCurrentIndex(2)  # NeXus string view
+    assert viewer.string_views['NeXus'].toPlainText()
+    assert not viewer.string_views['Tree String'].toPlainText()
+    assert viewer.loaded == {'HDF Tree', 'HdfMap', 'NeXus'}
     viewer.expression.setText('mean(total)')
     viewer.evaluate()
     assert 'mean(total)' in viewer.output.toPlainText()
-    viewer.tabs.setCurrentIndex(2)  # NeXus string view
-    assert viewer.string_views['NeXus'].toPlainText()
+    # a new file clears every tab, and only the open one is read again
+    viewer.load_file(os.path.join(experiment, 'i16-1001.nxs'))
+    assert viewer.loaded == {'NeXus'} and viewer.tree.topLevelItemCount() == 0
+    viewer.tabs.setCurrentIndex(0)
+    assert viewer.tree.topLevelItemCount() == 1
+    viewer.search.setText('measurement')  # a filter typed before a tab is opened still applies
+    viewer.tabs.setCurrentIndex(1)
+    hidden = [viewer.namespace.topLevelItem(i).isHidden() for i in range(viewer.namespace.topLevelItemCount())]
+    assert any(hidden) and not all(hidden)
+    # in the text tabs the search highlights every match and moves to the first
+    viewer.tabs.setCurrentIndex(3)  # Tree String
+    text = viewer.string_views['Tree String']
+    count = text.toPlainText().lower().count('measurement')
+    assert count > 1 and len(text.extraSelections()) == count
+    assert text.textCursor().selectedText().lower() == 'measurement'
+    first = text.textCursor().position()
+    viewer.find_next()  # Enter moves to the next match
+    assert text.textCursor().position() > first
+    for _ in range(count - 1):  # and back to the first after the last
+        viewer.find_next()
+    assert text.textCursor().position() == first
+    assert f"{count} matches" in viewer.statusBar().currentMessage()
+    viewer.search.clear()
+    assert not text.extraSelections()
+    # Match case and Whole word, in the text tabs and the trees
+    import re
+    tree_text = text.toPlainText()
+    viewer.search.setText('Entry')
+    assert len(text.extraSelections()) == tree_text.lower().count('entry')  # ignoring case by default
+    viewer.match_case.setChecked(True)
+    assert len(text.extraSelections()) == 0
+    viewer.search.setText('entry')
+    assert len(text.extraSelections()) == tree_text.count('entry')
+    viewer.whole_word.setChecked(True)  # not NXentry or entry_identifier
+    whole = len(re.findall(r'(?<!\w)entry(?!\w)', tree_text))
+    assert 0 < whole < tree_text.count('entry') and len(text.extraSelections()) == whole
+    viewer.tabs.setCurrentIndex(0)  # HDF Tree
+    entry = viewer.tree.topLevelItem(0)
+    children = {entry.child(i).text(0): entry.child(i) for i in range(entry.childCount())}
+    assert not entry.isHidden() and children['entry_identifier'].isHidden()
+    viewer.whole_word.setChecked(False)
+    assert not children['entry_identifier'].isHidden()
+    viewer.close()
+
+
+def test_nexus_viewer_plot(app, experiment, config):
+    """The Plot tab: the data viewer's line plot and image, created and read only when the tab is opened"""
+    from mmg_qt_dataviewer.nexus_viewer import NexusViewer
+    viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'), config)
+    assert viewer.line is None and viewer.image is None and viewer.map is None
+    viewer.tabs.setCurrentWidget(viewer.plot_tab)
+    assert 'Plot' in viewer.loaded and viewer.map is not None
+    assert viewer.line.x_axis.currentText() == 'x'
+    assert viewer.line.plot.ax.get_lines(), 'line plot is empty'
+    assert viewer.image.plot.ax.get_images(), 'detector image not shown'
+    assert viewer.plot_error.isHidden()
+    viewer.image.index.setValue(5)  # the image index moves the line plot's marker, as in the data viewer
+    # another file clears the tab; the plots are kept and show the new file when the tab is shown again
+    line = viewer.line
+    viewer.tabs.setCurrentIndex(0)
+    viewer.load_file(os.path.join(experiment, 'i16-1002.nxs'))
+    assert 'Plot' not in viewer.loaded
+    viewer.tabs.setCurrentWidget(viewer.plot_tab)
+    assert viewer.line is line and viewer.line.files == [os.path.join(experiment, 'i16-1002.nxs')]
     viewer.close()
 
 
