@@ -36,6 +36,7 @@ Documentation = "https://diamondlightsource.github.io/mmg_toolbox"
 [project.scripts]
 dataviewer = "mmg_tk_dataviewer:cli_run"
 dataviewer-qt = "mmg_qt_dataviewer:cli_run"
+msmapper-qt = "mmg_qt_dataviewer:cli_msmapper"
 
 [project.optional-dependencies]
 

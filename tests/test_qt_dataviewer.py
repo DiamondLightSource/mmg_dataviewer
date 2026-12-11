@@ -626,6 +626,26 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     window.close()
 
 
+def test_msmapper_cli(app, experiment, tmp_path):
+    """msmapper-qt: scan files, or a folder and scan numbers, and a beamline"""
+    from mmg_qt_dataviewer.cli import msmapper_args, run_msmapper
+    files = [os.path.join(experiment, f"i16-{n}.nxs") for n in (1001, 1002)]
+    assert msmapper_args(*files) == ('', experiment, [1001, 1002])
+    assert msmapper_args('i16', experiment, '1003', '-1') == ('i16', experiment, [1003, -1])
+    assert msmapper_args() == ('', '', [])
+    with pytest.raises(ValueError, match='Not a scan file'):
+        msmapper_args(str(tmp_path / 'missing.nxs'))
+    other = tmp_path / 'other'
+    other.mkdir()
+    with pytest.raises(ValueError, match='one folder'):
+        msmapper_args(files[0], str(other))
+    window = run_msmapper('i16', *files)
+    assert window.data_dir.text() == experiment and window.range.scan_numbers() == [1001, 1002]
+    assert window.scan_files() == files
+    assert window.proc_dir.text() == os.path.join(experiment, 'processing')
+    window.close()
+
+
 def test_msmapper_export(tmp_path):
     """Isosurface meshes as OBJ and PLY, and the volume as a VTK structured grid, read back"""
     from mmg_qt_dataviewer.msmapper import analysis as a, export

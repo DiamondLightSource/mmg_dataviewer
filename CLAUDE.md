@@ -15,6 +15,7 @@ Both rely on **mmg_toolbox** for file reading, fitting, XAS/XMCD processing, scr
 ```sh
 uv run dataviewer-qt [beamline | folder | file.nxs]   # Qt viewer
 uv run dataviewer   [beamline | folder | file.nxs]    # tk viewer
+uv run msmapper-qt [beamline] [scan files | folder scan numbers]  # Qt MSMapper window
 uv run --extra dev pytest                             # all tests
 uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 ```
@@ -35,7 +36,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 
 ## Qt package layout (`src/mmg_qt_dataviewer/`)
 
-- `cli.py`: `run(*args)` opens TitleWindow for a beamline, DataViewer for a folder, or NexusViewer for a file. It applies the saved theme first.
+- `cli.py`: `run(*args)` opens TitleWindow for a beamline, DataViewer for a folder, or NexusViewer for a file. It applies the saved theme first. `run_msmapper(*args)` (command `msmapper-qt`) opens the MSMapper window; `msmapper_args` reads scan files (all in one folder), or a folder and scan numbers, and a beamline.
 - `config.py`:
   - `C` holds the key names. Also provides `get_config(beamline)`, `save_config` and `BEAMLINE_CONFIG`.
   - **It shares the config file with the tk app** (`$TMPDIR/mmg_config_{user}.json`), so new keys must not break tk.
