@@ -11,7 +11,7 @@ The package has two GUIs:
   plus an MSMapper window for reciprocal space mapping (`msmapper-qt`).
 - `dataviewer`: the original tkinter viewer.
 
-![Data Viewer](docs/images/data_viewer.png)
+![Qt Data Viewer](docs/images/mmg_qt_dataviewer/data_viewer.png)
 
 Source          | <https://github.com/DiamondLightSource/mmg_dataviewer>
 :---:           | :---:
@@ -53,8 +53,6 @@ python -m pip install mmg-dataviewer
 The Python modules keep their names: `mmg_tk_dataviewer` (tkinter) and `mmg_qt_dataviewer` (Qt).
 
 ### Usage (Qt)
-![Qt Data Viewer](docs/images/mmg_qt_dataviewer/data_viewer.png)
-
 ```bash
 $ dataviewer-qt                     # experiment selection window for the default beamline
 $ dataviewer-qt i16                 # experiment selection window for a specific beamline
@@ -87,6 +85,8 @@ run_msmapper('/path/to/1234.nxs', '/path/to/1235.nxs')
 ```
 
 ### Usage (tkinter)
+![tkinter Data Viewer](docs/images/data_viewer.png)
+
 ```bash
 $ dataviewer                     # experiment selection window for the default beamline
 $ dataviewer i16                 # experiment selection window for a specific beamline
