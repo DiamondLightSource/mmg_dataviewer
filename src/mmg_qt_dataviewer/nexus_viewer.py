@@ -192,4 +192,5 @@ def _nexus2srs(hdf_map: hdfmap.NexusMap) -> str:
 
 def _transformations(filename: str) -> str:
     from mmg_toolbox.nexus.nexus_transformations import generate_nxtranformations_string
-    return generate_nxtranformations_string(filename)
+    with hdfmap.load_hdf(filename) as hdf:
+        return generate_nxtranformations_string(hdf)
