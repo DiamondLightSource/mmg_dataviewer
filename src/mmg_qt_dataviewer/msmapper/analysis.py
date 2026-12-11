@@ -352,6 +352,8 @@ class Analysis:
     background: float
     signal: float
     mode_background: float  # most common voxel intensity
+    mean_background: float # average voxel intensity (without zeros or NaNs)
+    median_background: float  # median voxel initensity (without zeros or NaNs)
     max_index: tuple[int, int, int]
     histogram: tuple[np.ndarray, np.ndarray]  # counts and bin edges of log10(non-zero intensity)
     signal_voxels: int
@@ -526,6 +528,8 @@ def iso_levels(result: Analysis) -> list[tuple[str, float]]:
     maximum = float(result.volume.volume.max())
     levels = [(f"{ratio:g}×max", ratio * maximum) for ratio in (0.5,) + tuple(sorted(CUT_RATIOS, reverse=True))]
     levels.append(('mode', float(result.mode_background)))
+    levels.append(('median', float(result.median_background)))
+    levels.append(('mean', float(result.mean_background)))
     return [(name, level) for name, level in levels if 0 < level < maximum]
 
 
@@ -549,6 +553,8 @@ def analyse(volume: Volume, fit_options: dict | None = None, window_size: int = 
     max_index = tuple(int(i) for i in fitting.max_index(data))
     counts, edges = np.histogram(np.log10(nonzero), 100)
     mode_background = 10 ** edges[np.argmax(counts)]
+    mean_background = np.nanmean(nonzero)
+    median_background = np.nanmedian(nonzero)
     signal_voxels = int(np.count_nonzero(nonzero > mode_background))
     is_peak = bool(signal_voxels / nonzero.size > 0.05 and signal > 3 * np.sqrt(background))
     if is_peak:
@@ -562,8 +568,10 @@ def analyse(volume: Volume, fit_options: dict | None = None, window_size: int = 
     ]
     result = Analysis(
         volume=volume, background=background, signal=signal, mode_background=mode_background,
-        max_index=max_index, histogram=(counts, edges), signal_voxels=signal_voxels,
-        nonzero_voxels=int(nonzero.size), is_peak=is_peak, window=window, cuts=cuts, fit_options=options,
+        mean_background=mean_background, median_background=median_background, 
+        max_index=max_index, histogram=(counts, edges), 
+        signal_voxels=signal_voxels, nonzero_voxels=int(nonzero.size), is_peak=is_peak, 
+        window=window, cuts=cuts, fit_options=options,
     )
 
     # Cartesian coordinates of each voxel, Q in inverse Angstroms (broadcast: volumes can be 100s of MB)
