@@ -4,11 +4,12 @@ Configuration options, shared with the tk dataviewer (same config file)
 import os
 import json
 
-from mmg_toolbox.utils.env_functions import TMPDIR, get_beamline, get_user
+from mmg_toolbox.utils.env_functions import get_beamline, get_user
+from mmg_tempdir import temp_dir
 import mmg_toolbox.beamline_metadata.config as beamline_config
 
 BEAMLINE_CONFIG = beamline_config.BEAMLINE_CONFIG
-CONFIG_FILE = os.path.join(TMPDIR, f'mmg_config_{get_user()}.json')
+CONFIG_FILE = os.path.join(temp_dir(), f'mmg_config_{get_user()}.json')
 COLORMAPS = ['viridis', 'twilight', 'plasma', 'inferno', 'Greys', 'Blues', 'hot', 'jet', 'rainbow', 'Spectral']
 
 
@@ -72,6 +73,15 @@ def roi_params(roi) -> tuple:
     ROIs saved before then have only the first 6 values, and no peak search.
     """
     return (*roi, False, None, None)[:9]
+
+
+# Scalar signals created for each ROI by mmg_toolbox's NexusScan, as in the tk viewer (not the *_box arrays)
+ROI_SIGNALS = ('total', 'max', 'min', 'mean', 'bkg', 'rmbkg')
+
+
+def roi_signal_names(config: dict) -> list[str]:
+    """Return the signal names for each config ROI, e.g. ['roi_total', 'roi_max', ...]"""
+    return [f"{roi[0]}_{signal}" for roi in config.get(C.roi) or [] for signal in ROI_SIGNALS]
 
 
 def add_config_rois(filename: str, hdf_map, config: dict) -> list[tuple]:

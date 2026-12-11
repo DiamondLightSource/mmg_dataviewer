@@ -24,9 +24,12 @@ Documentation   | <https://diamondlightsource.github.io/mmg_toolbox>
 python -m pip install git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
 ```
 
-The 3D isosurface in the MSMapper window needs the optional `3d` extra (pyqtgraph and PyOpenGL):
+Or create a conda-forge environment with every dependency, including Jupyter and the 3D view (pyqtgraph, PyOpenGL):
 ```bash
-python -m pip install "mmg-tk-dataviewer[3d] @ git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git"
+git clone https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
+cd mmg_tk_dataviewer
+conda env create -f environment.yaml   # or mamba / micromamba
+conda activate mmg-dataviewer
 ```
 
 ### Usage (tkinter)

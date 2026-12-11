@@ -36,6 +36,7 @@ class ScanList(QtWidgets.QWidget):
         self.tree.itemSelectionChanged.connect(lambda: self.selectionChanged.emit(self.selected_files()))
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
+        self.tree.itemDoubleClicked.connect(self._open_nexus_viewer)
 
         self.number = QtWidgets.QSpinBox(toolTip='Go to scan number', buttonSymbols=QtWidgets.QSpinBox.NoButtons)
         self.number.setRange(0, 10**9)
@@ -79,11 +80,11 @@ class ScanList(QtWidgets.QWidget):
         self._metadata_timer.start()
 
     def _load_next_metadata(self):
-        """Fill metadata columns one file at a time, so the window stays responsive"""
+        """Fill metadata columns one file at a time, newest first, so the window stays responsive"""
         if not self._pending:
             self._metadata_timer.stop()
             return
-        item = self._pending.pop(0)
+        item = self._pending.pop()  # last added = top of the list (newest scan)
         filename = item.data(0, PATH_ROLE)
         try:
             if self._map is None:
@@ -145,6 +146,13 @@ class ScanList(QtWidgets.QWidget):
         for item in self._scan_items():
             match = any(text in item.text(c).lower() for c in range(item.columnCount()))
             item.setHidden(bool(text) and not match)
+
+    def _open_nexus_viewer(self, item: QtWidgets.QTreeWidgetItem):
+        from .nexus_viewer import NexusViewer
+        from .common import show_window
+        filename = item.data(0, PATH_ROLE)
+        if os.path.isfile(filename):  # folders just expand/collapse
+            show_window(NexusViewer(filename, self.config))
 
     def _context_menu(self, pos):
         from .nexus_viewer import NexusViewer

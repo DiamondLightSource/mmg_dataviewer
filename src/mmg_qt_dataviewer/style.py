@@ -2,13 +2,14 @@
 App-wide look: light and dark palettes, a stylesheet and matching matplotlib colours
 """
 import os
-import tempfile
 
 import matplotlib
 
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette, QColor, QFont, QGuiApplication
+
+from mmg_tempdir import temp_dir
 
 FONTS = ['Inter', 'Segoe UI', 'Cantarell', 'Noto Sans', 'Ubuntu', 'DejaVu Sans', 'Liberation Sans', 'Arial']
 ACCENT = '#2563eb'
@@ -108,15 +109,21 @@ ARROW_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
 
 def icon_files(colours: dict) -> dict[str, str]:
     """Write small SVG icons in the theme colours: combo/spin box arrows and a check mark"""
-    folder = os.path.join(tempfile.gettempdir(), 'mmg_qt_dataviewer_icons')
-    os.makedirs(folder, exist_ok=True)
+    try:
+        folder = temp_dir('mmg_qt_dataviewer_icons')
+    except OSError:
+        folder = ''
     files = {}
     for name, path, colour in [('arrow_down', 'M2 3.5 L5 6.5 L8 3.5', colours['muted']),
                                ('arrow_up', 'M2 6.5 L5 3.5 L8 6.5', colours['muted']),
                                ('check', 'M2.2 5.2 L4.2 7.2 L7.8 3', colours['accent_text'])]:
         filename = os.path.join(folder, f"{name}_{colour.strip('#')}.svg")
-        with open(filename, 'w') as f:
-            f.write(ARROW_SVG.format(path=path, colour=colour))
+        try:
+            if not os.path.isfile(filename):
+                with open(filename, 'w') as f:
+                    f.write(ARROW_SVG.format(path=path, colour=colour))
+        except OSError:
+            pass  # the app still works, without arrow and check icons
         files[name] = filename.replace(os.sep, '/')
     return files
 

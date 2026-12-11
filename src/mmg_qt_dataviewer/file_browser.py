@@ -9,7 +9,7 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt, QDir
 
 from .style import fit_to_screen
-from .common import add_menus, show_window, select_folder, button, open_terminal, start_jupyter
+from .common import add_menus, show_window, select_folder, button, open_terminal, run_safely
 
 TITLES = {'any': 'File Browser', 'nexus': 'NeXus File Browser', 'jupyter': 'Jupyter Notebook Browser'}
 FILTERS = {'any': [], 'nexus': ['*.nxs', '*.h5', '*.hdf', '*.hdf5'], 'jupyter': ['*.ipynb', '*.html']}
@@ -105,7 +105,8 @@ class FileBrowser(QtWidgets.QMainWindow):
     def open_file(self, path: str):
         from .nexus_viewer import NexusViewer
         if path.endswith('.ipynb'):
-            start_jupyter(file=path)
+            from .jupyter import open_in_jupyter
+            open_in_jupyter(self, path)
         elif path.endswith('.html'):
             import webbrowser
             webbrowser.open(f"file://{path}")
@@ -129,12 +130,13 @@ class FileBrowser(QtWidgets.QMainWindow):
 
     def context_menu(self, pos):
         from .plots import open_plot_window, open_image_window
+        from .jupyter import open_in_jupyter
         path = self.selected_path()
         folder = path if os.path.isdir(path) else os.path.dirname(path)
         menu = QtWidgets.QMenu(self)
         menu.addAction('Copy path').triggered.connect(lambda: QtWidgets.QApplication.clipboard().setText(path))
-        menu.addAction('Open terminal here').triggered.connect(lambda: open_terminal(folder))
-        menu.addAction('Start Jupyter here').triggered.connect(lambda: start_jupyter(folder))
+        menu.addAction('Open terminal here').triggered.connect(lambda: run_safely(self, open_terminal, folder))
+        menu.addAction('Start Jupyter here').triggered.connect(lambda: open_in_jupyter(self, folder))
         if os.path.isfile(path):
             menu.addAction('Open').triggered.connect(lambda: self.open_file(path))
             if self.mode == 'nexus':

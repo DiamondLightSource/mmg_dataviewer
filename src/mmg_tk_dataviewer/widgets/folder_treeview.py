@@ -9,10 +9,9 @@ from tkinter import ttk
 from threading import Thread
 
 from mmg_toolbox.utils.file_functions import list_files, list_path_time, display_timestamp, get_hdf_string, folder_summary
-from mmg_toolbox.utils.env_functions import open_terminal
 from ..misc.styles import create_hover
 from ..misc.functions import select_folder, post_right_click_menu
-from ..misc.jupyter import launch_jupyter_notebook
+from ..misc.jupyter import open_in_jupyter, open_terminal
 from ..misc.logging import create_logger
 from .treeview import CanvasTreeview
 
@@ -292,15 +291,11 @@ class FolderTreeViewFrame(CanvasTreeview):
 
     def open_terminal(self):
         filepath, folderpath = self.get_filepath()
-        cmd = f"cd {folderpath}"
-        open_terminal(cmd)
+        open_terminal(folderpath, self.root)
 
     def open_jupyter_notebook(self):
         filename, foldername = self.get_filepath()
-        if filename:
-            launch_jupyter_notebook('notebook', file=filename)
-        else:
-            launch_jupyter_notebook('notebook', directory=foldername)
+        open_in_jupyter(filename or foldername, self.root)
 
     def _right_click_folder(self) -> tk.Menu:
         # right-click menu - folder options
@@ -611,15 +606,10 @@ class JupyterFolderTreeViewFrame(FolderTreeViewFrame):
 
 
     def open_jupyter_html(self):
-        from mmg_toolbox.utils.nb_runner import view_jupyter_notebook, view_notebook_html
+        from ..misc.jupyter import view_notebook
 
         filename, foldername = self.get_filepath()
         if filename:
-            html = filename.replace('.ipynb', '.html')
-            if os.path.isfile(html):
-                view_jupyter_notebook(html)
-            else:
-                # generate html in TMP
-                view_notebook_html(filename)
+            view_notebook(filename, self.root)
 
 

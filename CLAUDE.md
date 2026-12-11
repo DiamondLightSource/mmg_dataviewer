@@ -39,7 +39,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 - `cli.py`: `run(*args)` opens TitleWindow for a beamline, DataViewer for a folder, or NexusViewer for a file. It applies the saved theme first. `run_msmapper(*args)` (command `msmapper-qt`) opens the MSMapper window; `msmapper_args` reads scan files (all in one folder), or a folder and scan numbers, and a beamline.
 - `config.py`:
   - `C` holds the key names. Also provides `get_config(beamline)`, `save_config` and `BEAMLINE_CONFIG`.
-  - **It shares the config file with the tk app** (`$TMPDIR/mmg_config_{user}.json`), so new keys must not break tk.
+  - **It shares the config file with the tk app** (`temp_dir()/mmg_config_{user}.json`), so new keys must not break tk.
 - `style.py`: theming and layout helpers. Use these rather than hand-rolled styling.
   - `THEMES` holds the light/dark colours; `CURRENT` is the active palette. `STYLESHEET` is QSS with `{}` placeholders.
   - `apply_theme(app, theme)` sets Fusion, the palette, the QSS and matplotlib `rcParams`, and restyles open `PlotCanvas` widgets.
@@ -97,6 +97,23 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
     - `test_msmapper_window` runs a fake `msmapper` script that writes a synthetic volume, because the real program is only on `/dls_sw`.
   - `roi_editor.py`: `RoiEditor` dialog, a table of the config ROIs opened by ImagePlot's **ROIs…** button. ROIs have 9 values since mmg_toolbox 0.8 (`config.roi_params` pads old 6-value ones). `ImagePlot.roisChanged` refreshes `LinePlot.update_names`.
   - `editors.py` (Python editor, log viewer), `config_editor.py`, `visits.py` and `processing.py` (script/notebook templates from mmg_toolbox).
+  - `jupyter.py`: `open_in_jupyter(parent, path)` opens a notebook or folder in Jupyter and shows a `JupyterWindow` with the server's status, address and log. Also `ask_open_notebook` (after creating a notebook), `open_notebook_file` and `stop_jupyter`.
+
+## Temporary files (`src/mmg_tempdir/`, used by both GUIs and mmg_jupyter)
+
+- **Never write to `tempfile.gettempdir()`, `/tmp` or mmg_toolbox's `TMPDIR` directly.** Use `temp_dir()` for per-user file names (e.g. `mmg_config_{user}.json`), or `temp_dir(name)` for a per-user subfolder `{name}_{user}`.
+  - A shared name like `/tmp/mmg_qt_dataviewer_icons` belongs to whoever created it first, and other users then get PermissionError.
+  - If the system temp folder isn't writable, files go to `~/.cache/mmg_dataviewer`. Home quotas are small, so only write small files there and overwrite rather than accumulate (`notebook_html` reuses one file; `log_filename` removes the user's Jupyter logs after 30 days).
+- Writes that only help the look (e.g. `style.icon_files`) catch OSError so the app still starts.
+
+## Jupyter (`src/mmg_jupyter/`, used by both GUIs)
+
+- No GUI code. `start_or_find(path)` reuses a running server whose root contains `path` (returns a URL), or starts a `JupyterServer` (returns it). The GUIs poll `server.url()` from a timer, then open the browser.
+- Servers start with `--no-browser` in their own session, with output in `temp_dir()/mmg_jupyter_{user}_{time}.log`. Never send the output to `DEVNULL`: a missing `notebook` package then failed silently.
+- `notebook>=7` is a required dependency.
+- `running_servers()` reads the runtime files itself and keeps only servers on this host that answer `/api/status`. The runtime folder is in the shared home directory, so it also holds the user's **JupyterHub** server (e.g. `http://jupyter-<user>:8888/user/<user>/`, root `/`). Its pid can match an unrelated local process, so don't use jupyter_server's `list_running_servers` (which also deletes files whose pid isn't local) or `os.kill`. `stop_servers` uses `POST /api/shutdown`.
+- `open_terminal(directory)` and `follow_log_in_terminal(log)` try gnome-terminal, konsole, xfce4-terminal and xterm, and raise `JupyterError` if none is found.
+- Tests: `tests/test_jupyter.py` starts and stops a real server, with `JUPYTER_RUNTIME_DIR` set to a temporary folder so the user's own servers aren't found or stopped.
 
 ## Qt conventions and gotchas
 
@@ -105,7 +122,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 - Don't hard-code plot colours like black. Use `CURRENT['text']` or `CURRENT['muted']` so dark mode works.
 - Don't give toolbars `background: transparent` in QSS. matplotlib's icon engine then thinks it is in dark mode and draws invisible icons.
 - `widget.isVisible()` is False until the window is shown, so keep your own flag (e.g. `self.axis_list`). Use `setHidden()` only after a widget has a parent. Showing a parentless widget opens a separate window.
-- The y-axis names are `map.scannables` plus `f"{roi}_total"` for config ROIs only. Don't list every hdfmap `*_total` name.
+- The y-axis names are `map.scannables` plus `config.roi_signal_names(config)` (`{roi}_total`, `_max`, `_min`, `_mean`, `_bkg`, `_rmbkg`, as in tk) for config ROIs only. Don't list every hdfmap `*_total` name.
 - A word-wrapped `QLabel` isn't counted properly in its layout's minimum height, so a panel squeezed to its minimum (e.g. inside a `QSplitter`) lets widgets overlap. Set the minimum from the wrapped height in `resizeEvent`: `self.setMinimumHeight(self.layout().minimumHeightForWidth(self.width()))`, as `xmcd.scans.PairList` does.
 - Check layouts at small and large sizes, from 1280×720 and 1366×768 up to 2560×1440 and 3440×1440, in light and dark themes.
 

@@ -1,9 +1,7 @@
 """
 Shared Qt helpers: application, menus, plot canvas, dialogs
 """
-import os
 import sys
-import subprocess
 import webbrowser
 
 from PySide6 import QtWidgets
@@ -114,19 +112,8 @@ def select_hdf_files(parent, directory: str = '') -> list[str]:
 
 
 def open_terminal(directory: str):
-    from mmg_toolbox.utils.env_functions import open_terminal as _open
-    _open(f"cd {directory}")
-
-
-def start_jupyter(directory: str | None = None, file: str | None = None):
-    """Start a jupyter notebook server in the background"""
-    command = [sys.executable, '-m', 'jupyter', 'notebook']
-    command.append(file if file else f'--ServerApp.root_dir={directory or os.getcwd()}')
-    subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-
-def stop_jupyter():
-    subprocess.run([sys.executable, '-m', 'jupyter', 'server', 'stop'])
+    from mmg_jupyter import open_terminal as _open
+    _open(directory)
 
 
 def labelled(label: str, widget: QtWidgets.QWidget, *extra: QtWidgets.QWidget) -> QtWidgets.QHBoxLayout:

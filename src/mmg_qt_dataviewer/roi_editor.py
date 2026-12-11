@@ -10,7 +10,7 @@ from .style import row, fit_to_screen
 
 # column name: tooltip, in the order of the config ROI values
 COLUMNS = {
-    'Name': "ROI name, creating signals like 'name_total'",
+    'Name': "ROI name, creating signals name_total, _max, _min, _mean, _bkg and _rmbkg",
     'Centre i': 'Centre pixel along the first (vertical) image axis, or an expression such as pil3_centre_i',
     'Centre j': 'Centre pixel along the second (horizontal) image axis, or an expression',
     'Width i': 'Full width along the first image axis, in pixels',
@@ -65,7 +65,7 @@ class RoiEditor(QtWidgets.QDialog):
                 self.add_row(roi_params(roi))
 
         hint = QtWidgets.QLabel(
-            "Each ROI adds signals such as 'name_total' to the plot. Centres can be pixel numbers "
+            "Each ROI adds the signals name_total, _max, _min, _mean, _bkg (background) and _rmbkg (background removed) to the plot. Centres can be pixel numbers "
             "or expressions. With Peak search, the ROI is centred on the largest pixel in the region around the centre.",
             objectName='muted', wordWrap=True)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)

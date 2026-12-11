@@ -172,7 +172,8 @@ def test_image_rois(app, experiment, config):
     line = LinePlot(config)
     line.update_files([filename], image.map)
     names = [line.y_axis.itemText(n) for n in range(line.y_axis.count())]
-    assert {'old_total', 'fixed_total', 'peak_total', 'roi5_total'} <= set(names)
+    assert {'old_total', 'fixed_total', 'peak_total', 'roi5_total', 'roi5_max', 'roi5_min', 'roi5_mean',
+            'roi5_bkg', 'roi5_rmbkg'} <= set(names)
     assert 'other_total' not in names
 
 
@@ -773,3 +774,49 @@ def test_msmapper_3d_hint(app, config, monkeypatch):
     assert window.view3d is None
     assert 'pip install' in window.tab3d.findChild(QtWidgets.QLabel).text()
     window.close()
+
+
+class FakeServer:
+    """Stands in for mmg_jupyter.JupyterServer"""
+    root_dir = open_path = '/data'
+    log_file = 'jupyter.log'
+
+    def __init__(self, url=None, failed=False):
+        self._url, self._failed, self.stopped = url, failed, False
+
+    def url(self): return self._url
+    def failed(self): return self._failed
+    def timed_out(self): return False
+    def log(self, lines=0): return 'log text'
+    def stop(self): self.stopped = True
+
+
+def test_jupyter_window(app, monkeypatch):
+    """The Jupyter window reports a running server (opening the browser) or shows the log of a failed one"""
+    import webbrowser
+    from mmg_qt_dataviewer import jupyter
+    opened, errors = [], []
+    monkeypatch.setattr(webbrowser, 'open', opened.append)
+    monkeypatch.setattr(jupyter, 'show_error', lambda parent, msg: errors.append(str(msg)))
+
+    window = jupyter.JupyterWindow(FakeServer(url='http://localhost:8888/notebooks/a.ipynb'))
+    assert not window.open_btn.isEnabled()
+    window.check()
+    assert opened == ['http://localhost:8888/notebooks/a.ipynb']
+    assert window.open_btn.isEnabled() and 'running' in window.status.text()
+    window.stop()
+    assert window.server.stopped
+    window.close()
+
+    window = jupyter.JupyterWindow(FakeServer(failed=True))
+    window.check()
+    assert errors and 'log text' in errors[0]
+    window.close()
+
+    window = jupyter.JupyterWindow(url='http://localhost:8888/tree', path='/data')
+    assert window.address.text() == 'http://localhost:8888/tree' and not window.stop_btn.isEnabled()
+    window.close()
+
+    monkeypatch.setattr(jupyter.mmg_jupyter, 'notebook_installed', lambda: False)
+    assert jupyter.open_in_jupyter(None, '/data') is None
+    assert 'pip install notebook' in errors[-1]
