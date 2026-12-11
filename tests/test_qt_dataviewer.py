@@ -416,6 +416,9 @@ def test_msmapper_analysis(tmp_path):
     assert np.allclose(np.abs(ends[1]), [0.05 * q, 0.05 * q, 2.05 * q])
     assert np.linalg.norm(ends[2]) == pytest.approx(np.pi)
     assert a.coordinate_label(v) == 'Qx, Qy, Qz (Å⁻¹)'
+    assert a.coordinate_label(v, cartesian=False) == 'h, k, l (r.l.u.)'
+    assert np.allclose(a.voxel_coordinates(v, [[0, 0, 0]], cartesian=False), [[-0.05, -0.05, 1.95]])
+    assert np.allclose(a.hkl_directions(v), np.eye(3)) and np.allclose(a.hkl_directions(v, False), np.eye(3))
     levels = [level for _, level in a.iso_levels(result)]
     assert levels == sorted(levels, reverse=True) and levels[0] == pytest.approx(0.5 * v.volume.max())
     assert a.default_step((41, 41, 41)) == 1 and a.default_step((300, 300, 300), 2_000_000) == 3
@@ -444,6 +447,9 @@ def test_msmapper_analysis(tmp_path):
     hex_result = a.analyse(hexagonal, fit=False)
     assert 'not a plane' not in a.volume_slice(hex_result, 2, 20, q=True).title  # constant l is constant Qz
     assert 'not a plane of constant Qx' in a.volume_slice(hex_result, 0, 20, q=True).title
+    h, k, l = a.hkl_directions(hexagonal)  # a* and b* at 60 degrees in Q, along x, y, z in hkl
+    assert np.dot(h, k) == pytest.approx(0.5) and np.allclose(l, [0, 0, 1])
+    assert np.allclose(a.hkl_directions(hexagonal, cartesian=False), np.eye(3))
 
 
 FAKE_MSMAPPER = '''
@@ -584,11 +590,29 @@ def test_msmapper_3d(app, tmp_path):
     assert np.ptp(verts, axis=0).max() < 0.1  # a small surface around the peak
     assert len(view3d.compute_mesh(result, 2 * result.volume.volume.max())[1]) == 0
     assert view3d.volume_edges(result.volume).shape == (24, 3)
+    lines, labels = view3d.axes_labels(result.volume)
+    assert lines.shape[1] == 3 and len(lines) % 2 == 0
+    names = {text: pos for pos, text in labels if 'Å⁻¹' in text}
+    assert list(names) == ['Qx (Å⁻¹)', 'Qy (Å⁻¹)', 'Qz (Å⁻¹)']
+    edges = view3d.volume_edges(result.volume)
+    centre = (edges.min(axis=0) + edges.max(axis=0)) / 2
+    assert names['Qz (Å⁻¹)'][2] == pytest.approx(centre[2])  # names beside the middle of each axis
+    lines, labels = view3d.hkl_triad(result.volume)
+    assert lines.shape == (18, 3) and [text for _, text in labels] == ['h', 'k', 'l']
+    lines, labels = view3d.axes_labels(result.volume, cartesian=False)
+    assert [text for _, text in labels if 'r.l.u.' in text] == ['h (r.l.u.)', 'k (r.l.u.)', 'l (r.l.u.)']
+    assert np.allclose(view3d.compute_mesh(result, 0.5 * result.volume.volume.max(), cartesian=False)[0].mean(axis=0),
+                       [0, 0, 2], atol=0.01)
     try:
         widget = view3d.Isosurface3D()
     except Exception as e:  # no OpenGL offscreen
         pytest.skip(f"OpenGL unavailable: {e}")
     widget.set_result(result)
+    assert widget.coords.isEnabled() and widget.cartesian
+    count = len(widget.labels)
+    widget.coords.setCurrentIndex(1)
+    assert not widget.cartesian and len(widget.labels) == count
+    assert 'h, k, l (r.l.u.)' in widget.info.text()
     assert widget.levels.count() == len(a.iso_levels(result))
     widget.opacity.setValue(50)
     widget.step.setValue(2)

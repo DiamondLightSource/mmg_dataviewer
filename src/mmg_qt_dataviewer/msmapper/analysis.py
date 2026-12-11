@@ -440,24 +440,45 @@ def q_matrix(volume: Volume) -> np.ndarray | None:
     return 2 * np.pi * np.asarray(bmatrix(*np.asarray(volume.unit_cell, dtype=float).ravel())).T
 
 
-def voxel_coordinates(volume: Volume, indexes: np.ndarray) -> np.ndarray:
+def has_q(volume: Volume) -> bool:
+    """True if the volume can be shown in Cartesian Q: an HKL volume with a unit cell"""
+    return volume.is_hkl and q_matrix(volume) is not None
+
+
+def voxel_coordinates(volume: Volume, indexes: np.ndarray, cartesian: bool = True) -> np.ndarray:
     """
     Convert fractional voxel indexes (N×3, e.g. isosurface vertices) to coordinates:
-    Cartesian Q (Å⁻¹) for HKL volumes with a unit cell, so non-cubic cells keep their true shape,
-    otherwise the axis values (h, k, l without a unit cell, or Volume_Q, which is already in Q)
+    if cartesian, Cartesian Q (Å⁻¹) for HKL volumes with a unit cell, so non-cubic cells keep their true shape,
+    otherwise the axis values (h, k, l, or Volume_Q, which is already in Q)
     """
     indexes = np.asarray(indexes, dtype=float).reshape(-1, 3)
     coords = np.column_stack([np.interp(indexes[:, n], np.arange(len(axis)), axis)
                               for n, axis in enumerate(volume.axes)])
-    bmat = q_matrix(volume) if volume.is_hkl else None
-    return coords @ bmat if bmat is not None else coords
+    return coords @ q_matrix(volume) if cartesian and has_q(volume) else coords
 
 
-def coordinate_label(volume: Volume) -> str:
-    """Names and units of the coordinates returned by voxel_coordinates"""
+def coordinate_names(volume: Volume, cartesian: bool = True) -> tuple[list[str], str]:
+    """Names and unit of the coordinates returned by voxel_coordinates"""
     if volume.is_hkl:
-        return 'Qx, Qy, Qz (Å⁻¹)' if q_matrix(volume) is not None else 'h, k, l (r.l.u.)'
-    return f"{', '.join(volume.axis_names)} (Å⁻¹)"
+        return (['Qx', 'Qy', 'Qz'], 'Å⁻¹') if cartesian and has_q(volume) else (['h', 'k', 'l'], 'r.l.u.')
+    return list(volume.axis_names), 'Å⁻¹'
+
+
+def coordinate_label(volume: Volume, cartesian: bool = True) -> str:
+    """Names and units of the coordinates returned by voxel_coordinates"""
+    names, unit = coordinate_names(volume, cartesian)
+    return f"{', '.join(names)} ({unit})"
+
+
+def hkl_directions(volume: Volume, cartesian: bool = True) -> np.ndarray | None:
+    """
+    Unit vectors (rows) along the h, k and l axes in the coordinates of voxel_coordinates,
+    or None if the volume isn't in HKL
+    """
+    if not volume.is_hkl:
+        return None
+    vectors = q_matrix(volume) if cartesian and has_q(volume) else np.eye(3)
+    return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
 Q_LABELS = ['Q$_x$ [Å$^{-1}$]', 'Q$_y$ [Å$^{-1}$]', 'Q$_z$ [Å$^{-1}$]']
@@ -524,13 +545,16 @@ def volume_slice(result: Analysis, axis: int, index: int, width: int = 1, q: boo
 
 
 def iso_levels(result: Analysis) -> list[tuple[str, float]]:
-    """Isosurface levels (name, intensity): half maximum, the histogram's fractions of the maximum, then the mode"""
+    """
+    Isosurface levels (name, intensity), highest first: half maximum, the histogram's fractions of the maximum,
+    and the mode, median and mean background
+    """
     maximum = float(result.volume.volume.max())
     levels = [(f"{ratio:g}×max", ratio * maximum) for ratio in (0.5,) + tuple(sorted(CUT_RATIOS, reverse=True))]
     levels.append(('mode', float(result.mode_background)))
     levels.append(('median', float(result.median_background)))
     levels.append(('mean', float(result.mean_background)))
-    return [(name, level) for name, level in levels if 0 < level < maximum]
+    return sorted(((name, level) for name, level in levels if 0 < level < maximum), key=lambda x: -x[1])
 
 
 def default_step(shape: tuple[int, ...], max_voxels: int = MAX_ISO_VOXELS) -> int:

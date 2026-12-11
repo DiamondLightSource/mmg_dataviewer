@@ -10,7 +10,8 @@ import itertools
 import numpy as np
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QVector3D
+from PySide6.QtGui import QColor, QFont, QVector3D
+from matplotlib.ticker import MaxNLocator
 
 from ..common import show_window, tool_button
 from ..style import CURRENT, row, fit_to_screen
@@ -19,6 +20,7 @@ from . import analysis as a
 INSTALL_HINT = "The 3D view needs the optional pyqtgraph extra:\n    pip install 'mmg-tk-dataviewer[3d]'"
 GL_HINT = ('OpenGL could not be started. Over ssh -X try NoMachine or FastX instead, '
            'or start the viewer with LIBGL_ALWAYS_SOFTWARE=1')
+TRIAD = ['#dc2626', '#16a34a', '#7c3aed']  # h, k, l
 SURFACE = '#3b82f6'  # isosurface colour, visible on light and dark backgrounds
 PEAK = '#dc2626'
 
@@ -28,23 +30,76 @@ def available() -> bool:
     return all(importlib.util.find_spec(name) is not None for name in ('pyqtgraph', 'OpenGL'))
 
 
-def compute_mesh(result: a.Analysis, level: float, step: int = 1) -> tuple[np.ndarray, np.ndarray]:
+def compute_mesh(result: a.Analysis, level: float, step: int = 1,
+                 cartesian: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """Isosurface (marching cubes) of the volume at an intensity level: vertices in coordinates, triangle faces"""
     from pyqtgraph import isosurface
     data = np.asarray(result.volume.volume[::step, ::step, ::step], dtype=np.float32)
     verts, faces = isosurface(data, level)
     if len(faces) == 0:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=int)
-    return a.voxel_coordinates(result.volume, np.asarray(verts) * step), np.asarray(faces)
+    return a.voxel_coordinates(result.volume, np.asarray(verts) * step, cartesian), np.asarray(faces)
 
 
-def volume_edges(volume: a.Volume) -> np.ndarray:
+def volume_edges(volume: a.Volume, cartesian: bool = True) -> np.ndarray:
     """Pairs of points along the 12 edges of the volume, in coordinates (a parallelepiped for non-cubic cells)"""
     ends = [(0, len(axis) - 1) for axis in volume.axes]
     corners = list(itertools.product(*ends))
     pairs = [(c1, c2) for c1, c2 in itertools.combinations(corners, 2)
              if sum(i != j for i, j in zip(c1, c2)) == 1]
-    return a.voxel_coordinates(volume, np.array(pairs).reshape(-1, 3))
+    return a.voxel_coordinates(volume, np.array(pairs).reshape(-1, 3), cartesian)
+
+
+def axes_labels(volume: a.Volume, cartesian: bool = True) -> tuple[np.ndarray, list[tuple[np.ndarray, str]]]:
+    """
+    Cartesian axes along the lower edges of the bounding box of the volume, in coordinates:
+    pairs of points for the axis lines and tick marks, and (position, text) labels for the tick values,
+    with each axis name next to the middle of its axis
+    """
+    names, unit = a.coordinate_names(volume, cartesian)
+    corners = volume_edges(volume, cartesian)
+    lo, hi = corners.min(axis=0), corners.max(axis=0)
+    size = float(np.max(hi - lo)) or 1.
+    tick = 0.02 * size
+    lines, labels = [], []
+    for n, name in enumerate(names):
+        direction = np.eye(3)[n]
+        side = -np.eye(3)[(n + 1) % 3] * tick  # ticks and labels point away from the box
+        lines += [lo, lo + direction * (hi[n] - lo[n])]
+        for value in MaxNLocator(4).tick_values(lo[n], hi[n]):
+            if not lo[n] <= value <= hi[n]:
+                continue
+            point = lo + direction * (value - lo[n])
+            lines += [point, point + side]
+            labels.append((point + 3 * side, f"{value:.3g}"))
+        middle = lo + direction * (hi[n] - lo[n]) / 2
+        labels.append((middle + 8 * side, f"{name} ({unit})"))
+    return np.array(lines).reshape(-1, 3), labels
+
+
+def hkl_triad(volume: a.Volume, cartesian: bool = True) -> tuple[np.ndarray, list[tuple[np.ndarray, str]]] | None:
+    """
+    Arrows showing the directions of the h, k and l axes, beside the top corner of the volume's bounding box:
+    pairs of points for the lines (shaft and two barbs of each arrow), and (position, name) labels at the tips.
+    None if the volume isn't in HKL.
+    """
+    directions = a.hkl_directions(volume, cartesian)
+    if directions is None:
+        return None
+    corners = volume_edges(volume, cartesian)
+    lo, hi = corners.min(axis=0), corners.max(axis=0)
+    length = 0.2 * (float(np.max(hi - lo)) or 1.)
+    origin = hi + 0.1 * length
+    lines, labels = [], []
+    for direction, name in zip(directions, 'hkl'):
+        tip = origin + length * direction
+        across = np.cross(direction, np.eye(3)[np.argmin(np.abs(direction))])  # perpendicular, for the barbs
+        across /= np.linalg.norm(across)
+        lines += [origin, tip]
+        for sign in (1, -1):
+            lines += [tip, tip - 0.2 * length * direction + sign * 0.1 * length * across]
+        labels.append((tip + 0.15 * length * direction, name))
+    return np.array(lines).reshape(-1, 3), labels
 
 
 def rgba(colour: str, alpha: float = 1.) -> tuple[float, float, float, float]:
@@ -53,12 +108,20 @@ def rgba(colour: str, alpha: float = 1.) -> tuple[float, float, float, float]:
 
 
 class Isosurface3D(QtWidgets.QWidget):
-    """Rotatable isosurface of the volume, with the volume's edges and the peak, and level/step/opacity controls"""
+    """
+    Rotatable isosurface of the volume, with the volume's edges, labelled axes, the h, k, l directions and the peak,
+    and coordinates/level/step/opacity controls
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         import pyqtgraph.opengl as gl
         self.result: a.Analysis | None = None
+        self.coords = QtWidgets.QComboBox(
+            toolTip='Q: Cartesian Q, showing the true shape of non-orthogonal cells.\n'
+                    'hkl: the h, k, l axes drawn at right angles. Needs a unit cell in the file.')
+        self.coords.addItem('Q (Å⁻¹)', True)
+        self.coords.addItem('hkl (r.l.u.)', False)
         self.levels = QtWidgets.QComboBox(
             toolTip='Intensity of the surface: fractions of the maximum, as marked on the Histogram tab')
         self.step = QtWidgets.QSpinBox(
@@ -68,9 +131,14 @@ class Isosurface3D(QtWidgets.QWidget):
                                          toolTip='Opacity of the surface')
         self.view = gl.GLViewWidget()
         self.mesh = gl.GLMeshItem(smooth=True, shader='shaded', color=rgba(SURFACE), glOptions='opaque')
-        self.edges = gl.GLLinePlotItem(mode='lines', color=rgba(CURRENT['muted']), antialias=True)
+        self.edges = gl.GLLinePlotItem(mode='lines', color=rgba(CURRENT['muted']), antialias=True,
+                                        glOptions='translucent')
         self.peak = gl.GLScatterPlotItem(color=rgba(PEAK), size=10)
-        for item in (self.mesh, self.edges, self.peak):
+        self.axes = gl.GLLinePlotItem(mode='lines', color=rgba(CURRENT['text']), antialias=True,
+                                       glOptions='translucent')
+        self.triad = gl.GLLinePlotItem(mode='lines', width=2, antialias=True, glOptions='translucent')
+        self.labels: list[tuple[gl.GLTextItem, str | None]] = []  # text, colour (None for the theme's text)
+        for item in (self.mesh, self.edges, self.axes, self.triad, self.peak):
             self.view.addItem(item)
         self.info = QtWidgets.QLabel(objectName='muted', wordWrap=True,
                                      textInteractionFlags=Qt.TextSelectableByMouse)
@@ -78,7 +146,8 @@ class Isosurface3D(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row(
-            QtWidgets.QLabel('Level'), self.levels, QtWidgets.QLabel('Step'), self.step,
+            QtWidgets.QLabel('Axes'), self.coords, QtWidgets.QLabel('Level'), self.levels,
+            QtWidgets.QLabel('Step'), self.step,
             QtWidgets.QLabel('Opacity'), self.opacity, None,
             tool_button('Reset view', self.reset_view, 'Centre the view on the volume'),
             tool_button('Pop out', self.popout, 'Open in a larger window'),
@@ -86,6 +155,7 @@ class Isosurface3D(QtWidgets.QWidget):
         layout.addWidget(self.view, 1)
         layout.addWidget(self.info)
 
+        self.coords.currentIndexChanged.connect(self.redraw)
         self.levels.currentIndexChanged.connect(self.update_mesh)
         self.step.valueChanged.connect(self.update_mesh)
         self.opacity.valueChanged.connect(self.update_style)
@@ -96,12 +166,23 @@ class Isosurface3D(QtWidgets.QWidget):
         if self.view.isVisible() and not self.view.isValid():
             self.info.setText(GL_HINT)
 
-    def set_result(self, result: a.Analysis, level: int | None = None, step: int | None = None):
-        """Show the isosurface of a new analysis, at a level index of iso_levels and a voxel step"""
+    @property
+    def cartesian(self) -> bool:
+        return bool(self.coords.currentData())
+
+    def set_result(self, result: a.Analysis, level: int | None = None, step: int | None = None,
+                   cartesian: bool | None = None):
+        """Show the isosurface of a new analysis, at a level index of iso_levels, a voxel step and coordinates"""
         self.result = result
         levels = a.iso_levels(result)
-        for widget in (self.levels, self.step):
+        for widget in (self.coords, self.levels, self.step):
             widget.blockSignals(True)
+        has_q = a.has_q(result.volume)
+        self.coords.setEnabled(has_q)
+        if not has_q:
+            self.coords.setCurrentIndex(1 if result.volume.is_hkl else 0)
+        elif cartesian is not None:
+            self.coords.setCurrentIndex(0 if cartesian else 1)
         self.levels.clear()
         for name, value in levels:
             self.levels.addItem(f"{name} ({value:.3g})", value)
@@ -109,14 +190,41 @@ class Isosurface3D(QtWidgets.QWidget):
         default = names.index('0.01×max') if '0.01×max' in names else 0
         self.levels.setCurrentIndex(default if level is None else level)
         self.step.setValue(step or a.default_step(result.volume.volume.shape))
-        for widget in (self.levels, self.step):
+        for widget in (self.coords, self.levels, self.step):
             widget.blockSignals(False)
-        self.edges.setData(pos=volume_edges(result.volume))
-        peak = a.voxel_coordinates(result.volume, [result.max_index])
-        self.peak.setData(pos=peak)
-        self.peak.setVisible(result.is_peak)
+        self.redraw()
+
+    def redraw(self):
+        """Draw everything in the chosen coordinates"""
+        if self.result is None:
+            return
+        volume = self.result.volume
+        self.edges.setData(pos=volume_edges(volume, self.cartesian))
+        self.set_labels()
+        self.peak.setData(pos=a.voxel_coordinates(volume, [self.result.max_index], self.cartesian))
+        self.peak.setVisible(self.result.is_peak)
         self.update_mesh()
         self.reset_view()
+
+    def set_labels(self):
+        """Axes with tick values and names along the lower edges of the bounding box, and the h, k, l triad"""
+        import pyqtgraph.opengl as gl
+        for label, _ in self.labels:
+            self.view.removeItem(label)
+        lines, labels = axes_labels(self.result.volume, self.cartesian)
+        self.axes.setData(pos=lines)
+        texts = [(pos, text, None) for pos, text in labels]
+        triad = hkl_triad(self.result.volume, self.cartesian)
+        self.triad.setVisible(triad is not None)
+        if triad is not None:
+            lines, names = triad
+            colours = np.repeat([rgba(c) for c in TRIAD], len(lines) // 3, axis=0)  # 6 points per arrow
+            self.triad.setData(pos=lines, color=colours)
+            texts += [(pos, text, colour) for (pos, text), colour in zip(names, TRIAD)]
+        font = QFont(self.font().family(), 9)
+        self.labels = [(gl.GLTextItem(pos=pos, text=text, font=font), colour) for pos, text, colour in texts]
+        for label, _ in self.labels:
+            self.view.addItem(label)
 
     def update_mesh(self):
         if self.result is None or self.levels.currentData() is None:
@@ -124,7 +232,7 @@ class Isosurface3D(QtWidgets.QWidget):
         import pyqtgraph.opengl as gl
         QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            verts, faces = compute_mesh(self.result, self.levels.currentData(), self.step.value())
+            verts, faces = compute_mesh(self.result, self.levels.currentData(), self.step.value(), self.cartesian)
             if len(faces):
                 self.mesh.setMeshData(meshdata=gl.MeshData(vertexes=verts, faces=faces))
             self.mesh.setVisible(len(faces) > 0)
@@ -132,7 +240,8 @@ class Isosurface3D(QtWidgets.QWidget):
             QtWidgets.QApplication.restoreOverrideCursor()
         lo, hi = np.min(self.edges.pos, axis=0), np.max(self.edges.pos, axis=0)
         ranges = ', '.join(f"[{i:.3g}, {j:.3g}]" for i, j in zip(lo, hi))
-        self.info.setText(f"{a.coordinate_label(self.result.volume)}: {ranges}. {len(faces):,} triangles. "
+        label = a.coordinate_label(self.result.volume, self.cartesian)
+        self.info.setText(f"{label}: {ranges}. {len(faces):,} triangles. "
                           'Drag to rotate, scroll to zoom, middle-drag or Ctrl+drag to pan.')
         self.update_style()
 
@@ -141,12 +250,15 @@ class Isosurface3D(QtWidgets.QWidget):
         self.mesh.setColor(rgba(SURFACE, alpha))
         self.mesh.setGLOptions('opaque' if alpha == 1 else 'translucent')
         self.edges.setData(color=rgba(CURRENT['muted']))
+        self.axes.setData(color=rgba(CURRENT['text']))
+        for label, colour in self.labels:
+            label.setData(color=QColor(colour or CURRENT['text']))
         self.view.setBackgroundColor(CURRENT['base'])
 
     def reset_view(self):
         if self.result is None:
             return
-        pos = self.edges.pos
+        pos = np.vstack([self.edges.pos] + ([self.triad.pos] if self.triad.visible() else []))
         centre = (pos.min(axis=0) + pos.max(axis=0)) / 2
         size = float(np.linalg.norm(pos.max(axis=0) - pos.min(axis=0))) or 1.
         self.view.setCameraPosition(pos=QVector3D(*centre), distance=1.5 * size, elevation=20, azimuth=-60)
@@ -159,6 +271,6 @@ class Isosurface3D(QtWidgets.QWidget):
         view = Isosurface3D(window)
         window.setCentralWidget(view)
         view.opacity.setValue(self.opacity.value())
-        view.set_result(self.result, self.levels.currentIndex(), self.step.value())
+        view.set_result(self.result, self.levels.currentIndex(), self.step.value(), self.cartesian)
         fit_to_screen(window, 1100, 750)
         show_window(window)
