@@ -273,6 +273,28 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     viewer.close()
 
 
+def test_nexus_viewer_plot(app, experiment, config):
+    """The Plot tab: the data viewer's line plot and image, created and read only when the tab is opened"""
+    from mmg_qt_dataviewer.nexus_viewer import NexusViewer
+    viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'), config)
+    assert viewer.line is None and viewer.image is None and viewer.map is None
+    viewer.tabs.setCurrentWidget(viewer.plot_tab)
+    assert 'Plot' in viewer.loaded and viewer.map is not None
+    assert viewer.line.x_axis.currentText() == 'x'
+    assert viewer.line.plot.ax.get_lines(), 'line plot is empty'
+    assert viewer.image.plot.ax.get_images(), 'detector image not shown'
+    assert viewer.plot_error.isHidden()
+    viewer.image.index.setValue(5)  # the image index moves the line plot's marker, as in the data viewer
+    # another file clears the tab; the plots are kept and show the new file when the tab is shown again
+    line = viewer.line
+    viewer.tabs.setCurrentIndex(0)
+    viewer.load_file(os.path.join(experiment, 'i16-1002.nxs'))
+    assert 'Plot' not in viewer.loaded
+    viewer.tabs.setCurrentWidget(viewer.plot_tab)
+    assert viewer.line is line and viewer.line.files == [os.path.join(experiment, 'i16-1002.nxs')]
+    viewer.close()
+
+
 def test_other_windows(app, experiment, config):
     from mmg_qt_dataviewer.file_browser import FileBrowser
     from mmg_qt_dataviewer.multi_scan import MultiScanAnalysis

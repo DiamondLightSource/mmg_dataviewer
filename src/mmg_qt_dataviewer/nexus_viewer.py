@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor, QTextDocument
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
 from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely
-from .config import C
+from .config import C, get_config
 from .style import card, row, CURRENT
 
 MAX_HIGHLIGHTS = 2000  # matches highlighted in a text tab, to stay quick on very long text
@@ -27,8 +27,9 @@ def text_view() -> QtWidgets.QPlainTextEdit:
 
 class NexusViewer(QtWidgets.QMainWindow):
     """
-    Tree, NeXus, HdfMap and text views of a file, with search and expression evaluation.
+    Tree, NeXus, HdfMap, text and plot views of a file, with search and expression evaluation.
     Each tab reads the file only when it is first opened, and the NexusMap is only made when needed.
+    The Plot tab also creates its plots (and imports matplotlib) only when first opened.
     """
 
     STRING_TABS = {  # tab name: function of the viewer returning the text
@@ -42,7 +43,7 @@ class NexusViewer(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle('NeXus File Viewer')
         self.filename = ''
-        self.config = config or {}
+        self.config = config or get_config()
         self.map: hdfmap.NexusMap | None = None  # made when first needed, see hdf_map()
         self.loaded: set[str] = set()  # tabs filled from the current file
 
@@ -61,6 +62,15 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.string_views = {name: text_view() for name in self.STRING_TABS}
         for name, view in self.string_views.items():
             self.tabs.addTab(view, name)
+        # Plot: the data viewer's line plot and detector image, created when the tab is first opened
+        self.line = self.image = None
+        self.plot_tab = QtWidgets.QWidget()
+        self.plot_error = QtWidgets.QLabel(objectName='error', wordWrap=True)
+        plot_layout = QtWidgets.QVBoxLayout(self.plot_tab)
+        plot_layout.setContentsMargins(0, 0, 0, 0)
+        plot_layout.addWidget(self.plot_error)
+        self.plot_error.setHidden(True)
+        self.tabs.addTab(self.plot_tab, 'Plot')
         self.tabs.currentChanged.connect(self.load_tab)
 
         self.search = QtWidgets.QLineEdit(
@@ -163,16 +173,38 @@ class NexusViewer(QtWidgets.QMainWindow):
                     for item_name, path in hdf_map.combined.items():
                         self.namespace.addTopLevelItem(
                             QtWidgets.QTreeWidgetItem([item_name, path, hdf_map.get_string(hdf, item_name)]))
+            elif name == 'Plot':
+                self._fill_plot()
             else:
                 self.string_views[name].setPlainText(self.STRING_TABS[name](self))
         except Exception as e:
-            if name in self.string_views:
+            if name == 'Plot':
+                self.plot_error.setText(f"Error: {e}")
+                self.plot_error.setHidden(False)
+            elif name in self.string_views:
                 self.string_views[name].setPlainText(f"Error: {e}")
             else:
                 tree = self.tree if name == 'HDF Tree' else self.namespace
                 tree.addTopLevelItem(QtWidgets.QTreeWidgetItem(['Error', '', str(e)]))
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
+
+    def _fill_plot(self):
+        """Create the line plot and image the first time, then show the current file"""
+        if self.line is None:
+            from .plots import LinePlot, ImagePlot
+            self.line = LinePlot(self.config, axis_list=True)
+            self.image = ImagePlot(self.config)
+            self.image.indexChanged.connect(self.line.set_index)
+            self.image.roisChanged.connect(self.line.update_names)
+            plots = QtWidgets.QSplitter(Qt.Vertical, childrenCollapsible=False)
+            plots.addWidget(self.line)
+            plots.addWidget(self.image)
+            self.plot_tab.layout().addWidget(plots, 1)
+        self.plot_error.setHidden(True)
+        hdf_map = self.hdf_map()
+        self.image.update_file(self.filename, hdf_map)  # adds the config ROIs to the map, as in the data viewer
+        self.line.update_files([self.filename], hdf_map)
 
     def _add_group(self, parent: QtWidgets.QTreeWidgetItem, group: h5py.Group):
         for key in group:
