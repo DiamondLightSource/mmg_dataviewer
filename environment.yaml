@@ -45,6 +45,6 @@ dependencies:
 
   # the viewer itself isn't on conda-forge. All its dependencies are installed above, so pip only
   # installs this package. Run from the repository folder; for an install without a checkout use
-  #   - git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
+  #   - git+https://github.com/DiamondLightSource/mmg_dataviewer.git
   - pip:
       - -e .

@@ -299,7 +299,7 @@ def test_about_shows_version(app):
     from importlib.metadata import version
     import mmg_qt_dataviewer
     from mmg_qt_dataviewer.common import about_text
-    assert mmg_qt_dataviewer.__version__ == version('mmg-tk-dataviewer')
+    assert mmg_qt_dataviewer.__version__ == version('mmg-dataviewer')
     assert f"version {mmg_qt_dataviewer.__version__}" in about_text()
 
 

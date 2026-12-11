@@ -1,6 +1,6 @@
 # DataViewer Windows
 
-A guide to each window in the mmg_tk_dataviewer, what it shows, and how to open it.
+A guide to each window in the tkinter dataviewer (`mmg_tk_dataviewer`), what it shows, and how to open it.
 
 Most windows share a few standard menus:
 

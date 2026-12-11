@@ -1,5 +1,5 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Tests](https://github.com/DiamondLightSource/mmg_tk_dataviewer/actions/workflows/tests.yml/badge.svg)](https://github.com/DiamondLightSource/mmg_tk_dataviewer/actions/workflows/tests.yml)
+[![Tests](https://github.com/DiamondLightSource/mmg_dataviewer/actions/workflows/tests.yml/badge.svg)](https://github.com/DiamondLightSource/mmg_dataviewer/actions/workflows/tests.yml)
 
 # DataViewer for mmg_toolbox
 Simple dataviewers for NeXus files from beamlines at Diamond Light Source in
@@ -12,7 +12,7 @@ The package has two GUIs:
 
 ![Data Viewer](docs/images/data_viewer.png)
 
-Source          | <https://github.com/DiamondLightSource/mmg_tk_dataviewer>
+Source          | <https://github.com/DiamondLightSource/mmg_dataviewer>
 :---:           | :---:
 mmg_toolbox     | <https://github.com/DiamondLightSource/mmg_toolbox>
 Documentation   | <https://diamondlightsource.github.io/mmg_toolbox>
@@ -21,16 +21,24 @@ Documentation   | <https://diamondlightsource.github.io/mmg_toolbox>
 ### Installation
 *Requires:* Python >=3.11, h5py, matplotlib, pillow, mmg_toolbox, PySide6
 ```bash
-python -m pip install git+https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
+python -m pip install git+https://github.com/DiamondLightSource/mmg_dataviewer.git
 ```
 
 Or create a conda-forge environment with every dependency, including Jupyter and the 3D view (pyqtgraph, PyOpenGL):
 ```bash
-git clone https://github.com/DiamondLightSource/mmg_tk_dataviewer.git
-cd mmg_tk_dataviewer
+git clone https://github.com/DiamondLightSource/mmg_dataviewer.git
+cd mmg_dataviewer
 conda env create -f environment.yaml   # or mamba / micromamba
 conda activate mmg-dataviewer
 ```
+
+The package used to be called `mmg-tk-dataviewer`. To upgrade an old install, remove it first so
+that two packages don't both install the `dataviewer` command:
+```bash
+python -m pip uninstall mmg-tk-dataviewer
+python -m pip install git+https://github.com/DiamondLightSource/mmg_dataviewer.git
+```
+The Python modules keep their names: `mmg_tk_dataviewer` (tkinter) and `mmg_qt_dataviewer` (Qt).
 
 ### Usage (tkinter)
 ```bash

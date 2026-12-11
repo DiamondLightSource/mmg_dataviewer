@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 NeXus/HDF5 data viewer for the Diamond Light Source Magnetic Materials Group (beamlines i06, i10, i16, i21…).
-There are two GUIs in one package (`mmg-tk-dataviewer`):
+There are two GUIs in one package (`mmg-dataviewer`, formerly `mmg-tk-dataviewer`):
 
 | Package | Command | Framework |
 |---|---|---|
@@ -134,6 +134,6 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 
 ## Git / GitHub
 
-- Repo: `DiamondLightSource/mmg_tk_dataviewer`, default branch `main`. Work on `claude/<topic>` branches and open PRs with `gh`.
+- Repo: `DiamondLightSource/mmg_dataviewer` (formerly `mmg_tk_dataviewer`), default branch `main`. Work on `claude/<topic>` branches and open PRs with `gh`.
 - `docs/qt_screenshots/` is a local scratch folder of screenshots. Don't commit it.
 - Inside claude-sandbox, push with plain `git push`. If auth fails, ask the user to run `claude-sandbox gh-auth` in the outer shell. The token needs Contents read/write.
