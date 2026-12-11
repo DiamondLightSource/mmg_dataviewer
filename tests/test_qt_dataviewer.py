@@ -198,9 +198,23 @@ def test_roi_editor(app, config):
         editor.rois()
 
 
-def test_nexus_viewer(app, experiment):
+def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
+    from mmg_qt_dataviewer import nexus_viewer
     from mmg_qt_dataviewer.nexus_viewer import NexusViewer
     viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'))
+    # Open... starts in the folder of the current file
+    folders = []
+    monkeypatch.setattr(nexus_viewer, 'select_hdf_files', lambda parent, folder: folders.append(folder) or [])
+    viewer.browse()
+    assert folders == [experiment]
+    # edit the path and press Enter to load another file
+    viewer.path.setText(os.path.join(experiment, 'i16-1002.nxs') + ' ')
+    viewer.path.returnPressed.emit()
+    assert viewer.filename == os.path.join(experiment, 'i16-1002.nxs')
+    with pytest.raises(FileNotFoundError):
+        viewer.load_file(str(tmp_path / 'missing.nxs'))
+    assert viewer.filename == os.path.join(experiment, 'i16-1002.nxs')  # still showing the last file
+    assert NexusViewer(config={'current_dir': experiment}).folder() == experiment
     assert viewer.tree.topLevelItemCount() == 1
     assert viewer.namespace.topLevelItemCount() > 0
     viewer.expression.setText('mean(total)')

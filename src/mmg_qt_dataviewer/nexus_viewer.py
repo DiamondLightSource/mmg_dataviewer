@@ -1,6 +1,8 @@
 """
 NeXus File Viewer - the structure of a single HDF5/NeXus file
 """
+import os
+
 import h5py
 import hdfmap
 from PySide6 import QtWidgets
@@ -8,7 +10,8 @@ from PySide6.QtCore import Qt
 
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
-from .common import add_menus, show_window, select_hdf_files, monospace, button
+from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely
+from .config import C
 from .style import card, row
 
 
@@ -32,9 +35,12 @@ class NexusViewer(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle('NeXus File Viewer')
         self.filename = ''
+        self.config = config or {}
         self.map: hdfmap.NexusMap | None = None
 
-        self.path = QtWidgets.QLineEdit(readOnly=True)
+        self.path = QtWidgets.QLineEdit(placeholderText='File path: type or paste one and press Enter',
+                                        toolTip='Edit the file path and press Enter to load it')
+        self.path.returnPressed.connect(lambda: run_safely(self, self.load_file, self.path.text()))
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderLabels(['Name', 'Type', 'Value'])
         self.tree.itemSelectionChanged.connect(self.show_details)
@@ -86,12 +92,22 @@ class NexusViewer(QtWidgets.QMainWindow):
         if filename:
             self.load_file(filename)
 
+    def folder(self) -> str:
+        """The folder of the current file, for the Open dialog"""
+        if self.filename:
+            return os.path.dirname(self.filename)
+        return self.config.get(C.current_dir, '')
+
     def browse(self):
-        files = select_hdf_files(self)
+        files = select_hdf_files(self, self.folder())
         if files:
             self.load_file(files[0])
 
     def load_file(self, filename: str):
+        filename = os.path.abspath(os.path.expanduser(filename.strip()))
+        if not os.path.isfile(filename):
+            self.path.setText(filename)
+            raise FileNotFoundError(f"File not found: {filename}")
         self.filename = filename
         self.path.setText(filename)
         self.map = hdfmap.create_nexus_map(filename)
