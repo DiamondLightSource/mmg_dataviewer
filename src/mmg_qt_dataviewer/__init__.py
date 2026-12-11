@@ -5,7 +5,7 @@ mmg_toolbox Qt dataviewer
 from importlib.metadata import version, PackageNotFoundError
 
 try:
-    __version__ = version('mmg-tk-dataviewer')
+    __version__ = version('mmg-dataviewer')
 except PackageNotFoundError:
     __version__ = 'unknown'
 

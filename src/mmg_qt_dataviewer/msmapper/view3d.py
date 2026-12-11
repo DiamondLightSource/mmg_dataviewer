@@ -1,7 +1,7 @@
 """
 3D isosurface of the msmapper volume, drawn with pyqtgraph's OpenGL widgets
 
-pyqtgraph and PyOpenGL are optional (pip install 'mmg-tk-dataviewer[3d]'), so this is the only module that imports
+pyqtgraph and PyOpenGL are optional (pip install 'mmg-dataviewer[3d]'), so this is the only module that imports
 them, and only inside functions. compute_mesh needs no OpenGL context, so it can be tested headless.
 """
 import importlib.util
@@ -18,7 +18,7 @@ from ..common import show_window, tool_button, run_safely
 from ..style import CURRENT, row, fit_to_screen
 from . import analysis as a, export
 
-INSTALL_HINT = "The 3D view needs the optional pyqtgraph extra:\n    pip install 'mmg-tk-dataviewer[3d]'"
+INSTALL_HINT = "The 3D view needs the optional pyqtgraph extra:\n    pip install 'mmg-dataviewer[3d]'"
 GL_HINT = ('OpenGL could not be started. Over ssh -X try NoMachine or FastX instead, '
            'or start the viewer with LIBGL_ALWAYS_SOFTWARE=1')
 TRIAD = ['#dc2626', '#16a34a', '#7c3aed']  # h, k, l

@@ -1500,7 +1500,7 @@ wheels = [
 ]
 
 [[package]]
-name = "mmg-tk-dataviewer"
+name = "mmg-dataviewer"
 version = "0.2.4"
 source = { editable = "." }
 dependencies = [
