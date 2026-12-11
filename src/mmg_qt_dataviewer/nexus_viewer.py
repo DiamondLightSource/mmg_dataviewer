@@ -7,12 +7,15 @@ import h5py
 import hdfmap
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QTextCharFormat
 
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
 from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely
 from .config import C
-from .style import card, row
+from .style import card, row, CURRENT
+
+MAX_HIGHLIGHTS = 2000  # matches highlighted in a text tab, to stay quick on very long text
 
 
 def text_view() -> QtWidgets.QPlainTextEdit:
@@ -59,8 +62,12 @@ class NexusViewer(QtWidgets.QMainWindow):
             self.tabs.addTab(view, name)
         self.tabs.currentChanged.connect(self.load_tab)
 
-        self.search = QtWidgets.QLineEdit(placeholderText='Search names and paths…')
+        self.search = QtWidgets.QLineEdit(
+            placeholderText='Search…',
+            toolTip='Filter the trees by name and path, or highlight the text in the other tabs.\n'
+                    'Press Enter to move to the next match in a text tab.')
         self.search.textChanged.connect(self.filter_tree)
+        self.search.returnPressed.connect(self.find_next)
         self.details = text_view()
         self.expression = QtWidgets.QLineEdit(placeholderText='Expression, e.g. axes, mean(signal)')
         self.expression.returnPressed.connect(self.evaluate)
@@ -134,8 +141,7 @@ class NexusViewer(QtWidgets.QMainWindow):
         if self.filename and name not in self.loaded:
             self.loaded.add(name)
             self._fill_tab(name)
-        if self.search.text():
-            self.filter_tree(self.search.text())
+        self.filter_tree(self.search.text())  # also clears old highlights if the search was cleared
 
     def _fill_tab(self, name: str):
         QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -184,7 +190,50 @@ class NexusViewer(QtWidgets.QMainWindow):
         path = item.text(1) if tree is self.namespace else item.data(0, Qt.UserRole)
         self.details.setPlainText(hdfobj_string(self.filename, path))
 
+    def current_view(self) -> QtWidgets.QPlainTextEdit | None:
+        """The text view of the current tab, or None for the tree tabs"""
+        return self.string_views.get(self.tabs.tabText(self.tabs.currentIndex()))
+
+    def highlight(self, view: QtWidgets.QPlainTextEdit, text: str) -> int:
+        """Highlight every match of text (ignoring case) and select the first one. Returns the number of matches"""
+        document = view.document()
+        found = QTextCharFormat()
+        found.setBackground(QColor(CURRENT['find']))
+        selections = []
+        cursor = document.find(text) if text else None
+        while cursor is not None and not cursor.isNull() and len(selections) < MAX_HIGHLIGHTS:
+            selection = QtWidgets.QTextEdit.ExtraSelection()
+            selection.cursor, selection.format = cursor, found
+            selections.append(selection)
+            cursor = document.find(text, cursor)
+        view.setExtraSelections(selections)
+        if selections:
+            view.setTextCursor(selections[0].cursor)
+            view.centerCursor()
+        if text:
+            more = '+' if len(selections) == MAX_HIGHLIGHTS else ''
+            self.statusBar().showMessage(f"{len(selections)}{more} matches for '{text}'")
+        else:
+            self.statusBar().clearMessage()
+        return len(selections)
+
+    def find_next(self):
+        """Move to the next match in the current text tab, going back to the first after the last"""
+        view, text = self.current_view(), self.search.text()
+        if view is None or not text:
+            return
+        cursor = view.document().find(text, view.textCursor())
+        if cursor.isNull():
+            cursor = view.document().find(text)
+        if not cursor.isNull():
+            view.setTextCursor(cursor)
+            view.centerCursor()
+
     def filter_tree(self, text: str):
+        """Hide tree items that don't match, and highlight matches in the current text tab"""
+        view = self.current_view()
+        if view is not None:
+            self.highlight(view, text)
         text = text.lower()
 
         def visit(item: QtWidgets.QTreeWidgetItem) -> bool:

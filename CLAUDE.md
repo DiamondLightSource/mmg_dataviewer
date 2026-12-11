@@ -70,7 +70,7 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
   - The left side holds the Scans card and a DetailsPanel with Details/Console/Notebooks tabs. The right side is a plots splitter.
   - `resizeEvent` puts the plots side by side when width ≥ 1.8 × height and width ≥ 1800.
 - The other windows:
-  - `nexus_viewer.py`: HDF tree, HdfMap and string tabs, plus evaluate-expression. Every tab reads the file only when first opened (`load_tab`, `loaded`), and the `NexusMap` is made on first use (`hdf_map()`), so large files open quickly. The path box is editable (Enter loads it), and Open… starts in the current file's folder (else config `current_dir`).
+  - `nexus_viewer.py`: HDF tree, HdfMap and string tabs, plus evaluate-expression. Every tab reads the file only when first opened (`load_tab`, `loaded`), and the `NexusMap` is made on first use (`hdf_map()`), so large files open quickly. The search box filters the tree tabs and, in the text tabs, highlights matches (theme colour `find`) and selects the first; Enter moves to the next. The path box is editable (Enter loads it), and Open… starts in the current file's folder (else config `current_dir`).
   - `title_window.py`, `file_browser.py`, `multi_scan.py` (`ScanRange`) and `peak_fit.py`.
   - `xmcd/`: the XMCD Visualiser package.
     - `analysis.py` has **no Qt**: processing `Step`s and `apply_chain`, `find_pairs`, `Pair`, `Result` (averages, dichroism, sum rules) and `to_script` / `to_notebook` code generation. Test analysis changes here first.

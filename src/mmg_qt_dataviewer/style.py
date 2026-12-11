@@ -18,12 +18,12 @@ THEMES = {
     'light': {
         'window': '#f3f4f6', 'base': '#ffffff', 'alt': '#f9fafb', 'text': '#111827', 'muted': '#6b7280',
         'border': '#d1d5db', 'hover': '#e5e7eb', 'accent': ACCENT, 'accent_text': '#ffffff',
-        'error': '#dc2626', 'grid': '#e5e7eb',
+        'error': '#dc2626', 'grid': '#e5e7eb', 'find': '#fde68a',
     },
     'dark': {
         'window': '#1f2329', 'base': '#16191d', 'alt': '#1b1e23', 'text': '#e5e7eb', 'muted': '#9ca3af',
         'border': '#374151', 'hover': '#2b3038', 'accent': '#3b82f6', 'accent_text': '#ffffff',
-        'error': '#f87171', 'grid': '#2b3038',
+        'error': '#f87171', 'grid': '#2b3038', 'find': '#854d0e',
     },
 }
 CURRENT = dict(THEMES['light'])

@@ -237,6 +237,21 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     viewer.tabs.setCurrentIndex(1)
     hidden = [viewer.namespace.topLevelItem(i).isHidden() for i in range(viewer.namespace.topLevelItemCount())]
     assert any(hidden) and not all(hidden)
+    # in the text tabs the search highlights every match and moves to the first
+    viewer.tabs.setCurrentIndex(3)  # Tree String
+    text = viewer.string_views['Tree String']
+    count = text.toPlainText().lower().count('measurement')
+    assert count > 1 and len(text.extraSelections()) == count
+    assert text.textCursor().selectedText().lower() == 'measurement'
+    first = text.textCursor().position()
+    viewer.find_next()  # Enter moves to the next match
+    assert text.textCursor().position() > first
+    for _ in range(count - 1):  # and back to the first after the last
+        viewer.find_next()
+    assert text.textCursor().position() == first
+    assert f"{count} matches" in viewer.statusBar().currentMessage()
+    viewer.search.clear()
+    assert not text.extraSelections()
     viewer.close()
 
 
