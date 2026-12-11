@@ -295,6 +295,14 @@ def test_nexus_viewer_plot(app, experiment, config):
     viewer.close()
 
 
+def test_about_shows_version(app):
+    from importlib.metadata import version
+    import mmg_qt_dataviewer
+    from mmg_qt_dataviewer.common import about_text
+    assert mmg_qt_dataviewer.__version__ == version('mmg-tk-dataviewer')
+    assert f"version {mmg_qt_dataviewer.__version__}" in about_text()
+
+
 def test_other_windows(app, experiment, config):
     from mmg_qt_dataviewer.file_browser import FileBrowser
     from mmg_qt_dataviewer.multi_scan import MultiScanAnalysis
