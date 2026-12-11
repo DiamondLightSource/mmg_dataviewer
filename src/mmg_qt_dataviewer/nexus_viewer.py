@@ -22,13 +22,16 @@ def text_view() -> QtWidgets.QPlainTextEdit:
 
 
 class NexusViewer(QtWidgets.QMainWindow):
-    """Tree, NeXus, HdfMap and text views of a file, with search and expression evaluation"""
+    """
+    Tree, NeXus, HdfMap and text views of a file, with search and expression evaluation.
+    Each tab reads the file only when it is first opened, and the NexusMap is only made when needed.
+    """
 
-    STRING_TABS = {
-        'NeXus': lambda m: m.info_nexus(),
-        'Tree String': lambda m: hdfmap.hdf_tree_string(m.filename),
-        'NeXus2SRS': lambda m: _nexus2srs(m),
-        'NXtransformations': lambda m: _transformations(m.filename),
+    STRING_TABS = {  # tab name: function of the viewer returning the text
+        'NeXus': lambda v: v.hdf_map().info_nexus(),
+        'Tree String': lambda v: hdfmap.hdf_tree_string(v.filename),
+        'NeXus2SRS': lambda v: _nexus2srs(v.hdf_map()),
+        'NXtransformations': lambda v: _transformations(v.filename),
     }
 
     def __init__(self, filename: str = '', config: dict | None = None):
@@ -36,7 +39,8 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.setWindowTitle('NeXus File Viewer')
         self.filename = ''
         self.config = config or {}
-        self.map: hdfmap.NexusMap | None = None
+        self.map: hdfmap.NexusMap | None = None  # made when first needed, see hdf_map()
+        self.loaded: set[str] = set()  # tabs filled from the current file
 
         self.path = QtWidgets.QLineEdit(placeholderText='File path: type or paste one and press Enter',
                                         toolTip='Edit the file path and press Enter to load it')
@@ -110,18 +114,52 @@ class NexusViewer(QtWidgets.QMainWindow):
             raise FileNotFoundError(f"File not found: {filename}")
         self.filename = filename
         self.path.setText(filename)
-        self.map = hdfmap.create_nexus_map(filename)
+        self.map = None
+        self.loaded.clear()
         self.tree.clear()
         self.namespace.clear()
-        with hdfmap.load_hdf(filename) as hdf:
-            self._add_group(self.tree.invisibleRootItem(), hdf)
-            for name, path in self.map.combined.items():
-                item = QtWidgets.QTreeWidgetItem([name, path, self.map.get_string(hdf, name)])
-                self.namespace.addTopLevelItem(item)
-        self.tree.topLevelItem(0) and self.tree.topLevelItem(0).setExpanded(True)
         for view in self.string_views.values():
             view.clear()
         self.load_tab()
+
+    def hdf_map(self) -> hdfmap.NexusMap:
+        """The NexusMap of the current file, made the first time it is needed"""
+        if self.map is None:
+            self.map = hdfmap.create_nexus_map(self.filename)
+        return self.map
+
+    def load_tab(self):
+        """Fill the current tab from the file the first time it is shown, then apply the search"""
+        name = self.tabs.tabText(self.tabs.currentIndex())
+        if self.filename and name not in self.loaded:
+            self.loaded.add(name)
+            self._fill_tab(name)
+        if self.search.text():
+            self.filter_tree(self.search.text())
+
+    def _fill_tab(self, name: str):
+        QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            if name == 'HDF Tree':
+                with hdfmap.load_hdf(self.filename) as hdf:
+                    self._add_group(self.tree.invisibleRootItem(), hdf)
+                self.tree.topLevelItem(0) and self.tree.topLevelItem(0).setExpanded(True)
+            elif name == 'HdfMap':
+                hdf_map = self.hdf_map()
+                with hdfmap.load_hdf(self.filename) as hdf:
+                    for item_name, path in hdf_map.combined.items():
+                        self.namespace.addTopLevelItem(
+                            QtWidgets.QTreeWidgetItem([item_name, path, hdf_map.get_string(hdf, item_name)]))
+            else:
+                self.string_views[name].setPlainText(self.STRING_TABS[name](self))
+        except Exception as e:
+            if name in self.string_views:
+                self.string_views[name].setPlainText(f"Error: {e}")
+            else:
+                tree = self.tree if name == 'HDF Tree' else self.namespace
+                tree.addTopLevelItem(QtWidgets.QTreeWidgetItem(['Error', '', str(e)]))
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
 
     def _add_group(self, parent: QtWidgets.QTreeWidgetItem, group: h5py.Group):
         for key in group:
@@ -137,15 +175,6 @@ class NexusViewer(QtWidgets.QMainWindow):
             else:
                 item = QtWidgets.QTreeWidgetItem(parent, [key, 'missing link', ''])
             item.setData(0, Qt.UserRole, f"{group.name.rstrip('/')}/{key}")
-
-    def load_tab(self):
-        name = self.tabs.tabText(self.tabs.currentIndex())
-        view = self.string_views.get(name)
-        if view is not None and self.map and not view.toPlainText():
-            try:
-                view.setPlainText(self.STRING_TABS[name](self.map))
-            except Exception as e:
-                view.setPlainText(f"Error: {e}")
 
     def show_details(self):
         tree = self.sender()
@@ -172,12 +201,13 @@ class NexusViewer(QtWidgets.QMainWindow):
             item.setHidden(bool(text) and text not in item.text(0).lower() and text not in item.text(1).lower())
 
     def evaluate(self):
-        if not self.map:
+        if not self.filename:
             return
         expression = self.expression.text()
         try:
+            hdf_map = self.hdf_map()
             with hdfmap.load_hdf(self.filename) as hdf:
-                result = self.map.eval(hdf, expression)
+                result = hdf_map.eval(hdf, expression)
         except Exception as e:
             result = e
         self.output.appendPlainText(f">>> {expression}\n{result}\n")

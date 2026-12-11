@@ -215,13 +215,28 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
         viewer.load_file(str(tmp_path / 'missing.nxs'))
     assert viewer.filename == os.path.join(experiment, 'i16-1002.nxs')  # still showing the last file
     assert NexusViewer(config={'current_dir': experiment}).folder() == experiment
-    assert viewer.tree.topLevelItemCount() == 1
-    assert viewer.namespace.topLevelItemCount() > 0
+    # each tab reads the file only when it is opened: at first only the HDF Tree
+    assert viewer.loaded == {'HDF Tree'} and viewer.map is None
+    assert viewer.tree.topLevelItemCount() == 1 and viewer.namespace.topLevelItemCount() == 0
+    assert not any(view.toPlainText() for view in viewer.string_views.values())
+    viewer.tabs.setCurrentIndex(1)  # HdfMap
+    assert viewer.namespace.topLevelItemCount() > 0 and viewer.map is not None
+    viewer.tabs.setCurrentIndex(2)  # NeXus string view
+    assert viewer.string_views['NeXus'].toPlainText()
+    assert not viewer.string_views['Tree String'].toPlainText()
+    assert viewer.loaded == {'HDF Tree', 'HdfMap', 'NeXus'}
     viewer.expression.setText('mean(total)')
     viewer.evaluate()
     assert 'mean(total)' in viewer.output.toPlainText()
-    viewer.tabs.setCurrentIndex(2)  # NeXus string view
-    assert viewer.string_views['NeXus'].toPlainText()
+    # a new file clears every tab, and only the open one is read again
+    viewer.load_file(os.path.join(experiment, 'i16-1001.nxs'))
+    assert viewer.loaded == {'NeXus'} and viewer.tree.topLevelItemCount() == 0
+    viewer.tabs.setCurrentIndex(0)
+    assert viewer.tree.topLevelItemCount() == 1
+    viewer.search.setText('measurement')  # a filter typed before a tab is opened still applies
+    viewer.tabs.setCurrentIndex(1)
+    hidden = [viewer.namespace.topLevelItem(i).isHidden() for i in range(viewer.namespace.topLevelItemCount())]
+    assert any(hidden) and not all(hidden)
     viewer.close()
 
 
