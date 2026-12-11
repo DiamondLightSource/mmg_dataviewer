@@ -135,5 +135,6 @@ uv run --extra dev pytest tests/test_qt_dataviewer.py -rs
 ## Git / GitHub
 
 - Repo: `DiamondLightSource/mmg_dataviewer` (formerly `mmg_tk_dataviewer`), default branch `main`. Work on `claude/<topic>` branches and open PRs with `gh`.
+- **Versions come from git tags** (setuptools-scm, `dynamic = ["version"]`). Don't add a `version` to `pyproject.toml`. To release, push a tag such as `v0.2.5`; `.github/workflows/pypi-publish.yml` builds it and publishes to PyPI. Untagged builds get versions like `0.2.5.dev3+g1a2b3c4`, and editable installs keep the version from install time until reinstalled.
 - `docs/qt_screenshots/` is a local scratch folder of screenshots. Don't commit it.
 - Inside claude-sandbox, push with plain `git push`. If auth fails, ask the user to run `claude-sandbox gh-auth` in the outer shell. The token needs Contents read/write.

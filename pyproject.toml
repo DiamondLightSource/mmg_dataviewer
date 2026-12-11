@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools >= 77.0", "wheel"]
+requires = ["setuptools >= 77.0", "setuptools-scm >= 8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mmg-dataviewer"
-version = "0.2.4"
+dynamic = ["version"]  # from the git tag, via setuptools-scm
 requires-python = ">=3.11"
 dependencies = [
     "h5py>=3.16.0",
@@ -51,6 +51,10 @@ dev = [
     "scipy-stubs>=1.15.3.0",
     "pillow",
 ]
+
+[tool.setuptools_scm]
+# used when building without git history, e.g. from a copy of the folder
+fallback_version = "0.0.0"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

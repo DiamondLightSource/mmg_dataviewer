@@ -13,21 +13,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          # setuptools-scm needs the history and tags to find the version
+          fetch-depth: 0
 
       - name: Build sdist and wheel
         run: pipx run build
 
       - name: Check metadata
         run: pipx run twine check --strict dist/*
-
-      - name: Check the tag matches the version in pyproject.toml
-        if: github.ref_type == 'tag'
-        run: |
-          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
-            exit 1
-          fi
 
       - name: Upload sdist and wheel as artifacts
         uses: actions/upload-artifact@v7
@@ -36,7 +30,7 @@ jobs:
           path: dist
 
   pypi:
-    # upload to PyPI on every tag (e.g. v0.2.4)
+    # upload to PyPI on every tag (e.g. v0.2.5); the version comes from the tag
     if: github.ref_type == 'tag'
     needs: [dist]
 
