@@ -2,12 +2,13 @@
 NeXus File Viewer - the structure of a single HDF5/NeXus file
 """
 import os
+import re
 
 import h5py
 import hdfmap
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QTextCharFormat
+from PySide6.QtCore import Qt, QRegularExpression
+from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor, QTextDocument
 
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
@@ -68,6 +69,12 @@ class NexusViewer(QtWidgets.QMainWindow):
                     'Press Enter to move to the next match in a text tab.')
         self.search.textChanged.connect(self.filter_tree)
         self.search.returnPressed.connect(self.find_next)
+        self.match_case = QtWidgets.QCheckBox('Match case')
+        self.whole_word = QtWidgets.QCheckBox(
+            'Whole word', toolTip="Only match whole words: 'measurement' matches /entry/measurement/x, "
+                                  "not measurements")
+        for option in (self.match_case, self.whole_word):
+            option.toggled.connect(lambda *_: self.filter_tree(self.search.text()))
         self.details = text_view()
         self.expression = QtWidgets.QLineEdit(placeholderText='Expression, e.g. axes, mean(signal)')
         self.expression.returnPressed.connect(self.evaluate)
@@ -78,7 +85,7 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.tree.header().resizeSection(0, 220)
         self.namespace.header().resizeSection(0, 180)
         top = row(self.path, button('Open…', self.browse, self), button('Expand all', self.tree.expandAll),
-                  self.search, stretch=0)
+                  self.search, self.match_case, self.whole_word, stretch=0)
         self.search.setMaximumWidth(260)
         self.search.setClearButtonEnabled(True)
         right = QtWidgets.QSplitter(Qt.Vertical, childrenCollapsible=False)
@@ -194,18 +201,43 @@ class NexusViewer(QtWidgets.QMainWindow):
         """The text view of the current tab, or None for the tree tabs"""
         return self.string_views.get(self.tabs.tabText(self.tabs.currentIndex()))
 
+    def pattern(self, text: str) -> str:
+        """Regular expression for the search text: literal, and with Whole word, no word characters either side"""
+        pattern = re.escape(text)
+        return rf"(?<!\w){pattern}(?!\w)" if self.whole_word.isChecked() else pattern
+
+    def regex(self, text: str) -> re.Pattern:
+        """The search as a Python regular expression, for the trees"""
+        return re.compile(self.pattern(text), 0 if self.match_case.isChecked() else re.IGNORECASE)
+
+    def qregex(self, text: str) -> QRegularExpression:
+        """The same search as a Qt regular expression, for the text tabs"""
+        options = QRegularExpression.NoPatternOption if self.match_case.isChecked() \
+            else QRegularExpression.CaseInsensitiveOption
+        return QRegularExpression(self.pattern(text), options)
+
+    def find(self, view: QtWidgets.QPlainTextEdit, text: str, after: QTextCursor | None = None) -> QTextCursor:
+        """
+        The next match in a text view, after a cursor or from the start (null if none).
+        QTextDocument.find sets the regex's case sensitivity from its flags, so Match case must be passed as a flag.
+        """
+        regex = self.qregex(text)
+        start = after if after is not None else 0
+        if self.match_case.isChecked():
+            return view.document().find(regex, start, QTextDocument.FindCaseSensitively)
+        return view.document().find(regex, start)
+
     def highlight(self, view: QtWidgets.QPlainTextEdit, text: str) -> int:
-        """Highlight every match of text (ignoring case) and select the first one. Returns the number of matches"""
-        document = view.document()
+        """Highlight every match of the search and select the first one. Returns the number of matches"""
         found = QTextCharFormat()
         found.setBackground(QColor(CURRENT['find']))
         selections = []
-        cursor = document.find(text) if text else None
+        cursor = self.find(view, text) if text else None
         while cursor is not None and not cursor.isNull() and len(selections) < MAX_HIGHLIGHTS:
             selection = QtWidgets.QTextEdit.ExtraSelection()
             selection.cursor, selection.format = cursor, found
             selections.append(selection)
-            cursor = document.find(text, cursor)
+            cursor = self.find(view, text, cursor)
         view.setExtraSelections(selections)
         if selections:
             view.setTextCursor(selections[0].cursor)
@@ -222,9 +254,9 @@ class NexusViewer(QtWidgets.QMainWindow):
         view, text = self.current_view(), self.search.text()
         if view is None or not text:
             return
-        cursor = view.document().find(text, view.textCursor())
+        cursor = self.find(view, text, view.textCursor())
         if cursor.isNull():
-            cursor = view.document().find(text)
+            cursor = self.find(view, text)
         if not cursor.isNull():
             view.setTextCursor(cursor)
             view.centerCursor()
@@ -234,11 +266,11 @@ class NexusViewer(QtWidgets.QMainWindow):
         view = self.current_view()
         if view is not None:
             self.highlight(view, text)
-        text = text.lower()
+        regex = self.regex(text)
 
         def visit(item: QtWidgets.QTreeWidgetItem) -> bool:
             children = [visit(item.child(i)) for i in range(item.childCount())]
-            match = not text or text in item.text(0).lower() or any(children)
+            match = not text or bool(regex.search(item.text(0))) or any(children)
             item.setHidden(not match)
             if text and match:
                 item.setExpanded(True)
@@ -247,7 +279,7 @@ class NexusViewer(QtWidgets.QMainWindow):
             visit(self.tree.topLevelItem(n))
         for n in range(self.namespace.topLevelItemCount()):
             item = self.namespace.topLevelItem(n)
-            item.setHidden(bool(text) and text not in item.text(0).lower() and text not in item.text(1).lower())
+            item.setHidden(bool(text) and not regex.search(item.text(0)) and not regex.search(item.text(1)))
 
     def evaluate(self):
         if not self.filename:

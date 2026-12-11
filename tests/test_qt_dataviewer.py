@@ -252,6 +252,24 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     assert f"{count} matches" in viewer.statusBar().currentMessage()
     viewer.search.clear()
     assert not text.extraSelections()
+    # Match case and Whole word, in the text tabs and the trees
+    import re
+    tree_text = text.toPlainText()
+    viewer.search.setText('Entry')
+    assert len(text.extraSelections()) == tree_text.lower().count('entry')  # ignoring case by default
+    viewer.match_case.setChecked(True)
+    assert len(text.extraSelections()) == 0
+    viewer.search.setText('entry')
+    assert len(text.extraSelections()) == tree_text.count('entry')
+    viewer.whole_word.setChecked(True)  # not NXentry or entry_identifier
+    whole = len(re.findall(r'(?<!\w)entry(?!\w)', tree_text))
+    assert 0 < whole < tree_text.count('entry') and len(text.extraSelections()) == whole
+    viewer.tabs.setCurrentIndex(0)  # HDF Tree
+    entry = viewer.tree.topLevelItem(0)
+    children = {entry.child(i).text(0): entry.child(i) for i in range(entry.childCount())}
+    assert not entry.isHidden() and children['entry_identifier'].isHidden()
+    viewer.whole_word.setChecked(False)
+    assert not children['entry_identifier'].isHidden()
     viewer.close()
 
 
