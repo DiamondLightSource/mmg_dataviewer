@@ -310,7 +310,9 @@ def open_docs():
 def popup_about(root: tk.Misc | None = None):
     """Create about message"""
     from mmg_toolbox import version_info, module_info, title
+    from .. import __version__
     msg = (
+        f"mmg_tk_dataviewer version {__version__}\n" +
         f"{version_info()}\n\n" +
         "A selection of useful functions and methods for the mmg beamlines at Diamond" +
         "\n\n" +

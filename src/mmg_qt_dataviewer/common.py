@@ -51,6 +51,12 @@ def monospace() -> QFont:
     return font
 
 
+def about_text() -> str:
+    """Text for Help › About: the dataviewer and mmg_toolbox versions"""
+    from . import __version__
+    return f"mmg_qt_dataviewer version {__version__}\n{version_info()}"
+
+
 def add_menus(window: QtWidgets.QMainWindow, menus: dict, config: dict | None = None):
     """
     Add menus to a main window from a nested dict
@@ -77,7 +83,7 @@ def add_menus(window: QtWidgets.QMainWindow, menus: dict, config: dict | None = 
         }
     menus['Help'] = {
         'Docs': lambda: webbrowser.open(DOCS_URL),
-        'About': lambda: QtWidgets.QMessageBox.about(window, 'About', version_info()),
+        'About': lambda: QtWidgets.QMessageBox.about(window, 'About', about_text()),
     }
 
     def add(menu: QtWidgets.QMenu, items: dict):
