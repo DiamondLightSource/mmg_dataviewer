@@ -1,0 +1,59 @@
+name: PyPiPublish
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  dist:
+    # Deduplicate jobs from pull requests and branch pushes within the same repo.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build sdist and wheel
+        run: pipx run build
+
+      - name: Check metadata
+        run: pipx run twine check --strict dist/*
+
+      - name: Check the tag matches the version in pyproject.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
+            exit 1
+          fi
+
+      - name: Upload sdist and wheel as artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+
+  pypi:
+    # upload to PyPI on every tag (e.g. v0.2.4)
+    if: github.ref_type == 'tag'
+    needs: [dist]
+
+    runs-on: ubuntu-latest
+    permissions:
+      # this permission is mandatory for trusted publishing to PyPI
+      id-token: write
+    # Specify the GitHub Environment to publish to
+    environment: release
+
+    steps:
+      # download sdist and wheel from dist job
+      # (the name is needed, otherwise the files land in dist/dist/)
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      # publish to PyPI using trusted publishing
+      - name: Publish to PyPI (v1.14.0)
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b

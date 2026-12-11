@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools >= 61.0", "wheel"]
+requires = ["setuptools >= 77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -18,14 +18,14 @@ authors = [{ name = "Dan Porter", email = "dan.porter@diamond.ac.uk" }]
 maintainers = [{ name = "Dan Porter", email = "dan.porter@diamond.ac.uk" }]
 description = "a simple NeXus dataviewer for the Diamond Magnetic Materials Group"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 keywords = ['nexus', 'hdf5', 'diamond', 'dataviewer']
 classifiers = [
     'Programming Language :: Python :: 3',
     'Programming Language :: Python :: 3.11',
     'Intended Audience :: Science/Research',
     'Topic :: Scientific/Engineering :: Physics',
-    'License :: OSI Approved :: Apache Software License',
     'Development Status :: 3 - Alpha',
 ]
 
