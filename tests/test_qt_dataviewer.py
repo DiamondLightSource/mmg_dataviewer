@@ -626,6 +626,34 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     window.close()
 
 
+def test_msmapper_check_scan(tmp_path):
+    """The scan summary: hkl, detector, energy, unit cell and two-theta from the diffractometer's delta and gamma"""
+    import h5py
+    from mmg_qt_dataviewer.msmapper import analysis as a
+    filename = str(tmp_path / '1234.nxs')
+    with h5py.File(filename, 'w') as nx:
+        sample = nx.create_group('entry/instrument/diffractometer_sample')
+        sample['h'], sample['k'], sample['l'] = np.zeros(5), np.full(5, -2.), np.linspace(4.9, 5.1, 5)
+        sample['delta'], sample['gam'] = np.full(5, 60.), np.full(5, 60.)
+        nx['entry/sample/beam/incident_energy'] = [12.]
+        nx['entry/sample/unit_cell'] = [[3.904, 3.904, 3.904, 90., 90., 90.]]
+        detector = nx.create_group('entry/instrument/pil3_100k')
+        detector.attrs['NX_class'] = 'NXdetector'
+        detector['data'] = np.zeros((5, 4, 6))
+    check = a.check_scan(filename)
+    assert check.energy == 12 and np.allclose(check.unit_cell, [3.904, 3.904, 3.904, 90, 90, 90])
+    assert check.two_theta == pytest.approx(75.522, abs=1e-3)  # cos(2theta) = cos(60) cos(60)
+    summary = check.summary()
+    assert 'Energy: 12.000 keV' in summary and 'Two-theta: 75.522°' in summary
+    assert 'Unit cell: 3.904, 3.904, 3.904, 90.00, 90.00, 90.00' in summary
+    assert 'Dataset shape: (5, 4, 6), centre: [2, 2, 3]' in summary
+    bare = str(tmp_path / 'bare.nxs')
+    with h5py.File(bare, 'w') as nx:
+        nx.create_group('entry')
+    summary = a.check_scan(bare).summary()
+    assert 'Energy: ?' in summary and 'Unit cell: ?' in summary and 'Two-theta: ?' in summary
+
+
 def test_msmapper_cli(app, experiment, tmp_path):
     """msmapper-qt: scan files, or a folder and scan numbers, and a beamline"""
     from mmg_qt_dataviewer.cli import msmapper_args, run_msmapper

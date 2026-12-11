@@ -164,6 +164,9 @@ class ScanCheck:
     hkl_range: str = ''
     detector: str = ''
     shape: tuple = ()
+    energy: float | None = None  # keV
+    unit_cell: np.ndarray | None = None  # a, b, c, alpha, beta, gamma
+    two_theta: float | None = None  # degrees, from the diffractometer's delta and gamma
     ub_difference: float | None = None
     transformations: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -178,6 +181,11 @@ class ScanCheck:
             f"HKL: {np.round(self.hkl, 3).tolist() if self.hkl is not None else '?'} {self.hkl_range}",
             f"Detector: {self.detector or '?'}",
             f"Dataset shape: {self.shape}, centre: {self.centre}",
+            f"Energy: {self.energy:.3f} keV" if self.energy is not None else 'Energy: ?',
+            'Unit cell: ' + (', '.join([f"{v:.3f}" for v in self.unit_cell[:3]] +
+                                       [f"{v:.2f}" for v in self.unit_cell[3:]])
+                             if self.unit_cell is not None else '?'),
+            f"Two-theta: {self.two_theta:.3f}°" if self.two_theta is not None else 'Two-theta: ?',
         ]
         if self.ub_difference is not None:
             lines.append(f"Difference between NeXus and DiffCalc UB matrices: {self.ub_difference:.4g}"
@@ -190,9 +198,21 @@ class ScanCheck:
 
 
 def check_scan(filename: str) -> ScanCheck:
-    """Read the hkl, detector, UB matrix and NXtransformations from an (i16) scan file"""
+    """Read the hkl, detector, energy, unit cell, two-theta, UB matrix and NXtransformations from an (i16) scan file"""
     check = ScanCheck(filename)
     with h5py.File(filename, 'r') as hdf:
+        def mean(path) -> float | None:
+            dataset = hdf.get(path)
+            return float(np.mean(dataset[()])) if isinstance(dataset, h5py.Dataset) else None
+
+        check.energy = mean('entry/sample/beam/incident_energy')
+        if isinstance(cell := hdf.get('entry/sample/unit_cell'), h5py.Dataset) and np.size(cell) == 6:
+            check.unit_cell = np.asarray(cell[()], dtype=float).ravel()
+        delta = mean('entry/instrument/diffractometer_sample/delta')
+        gamma = mean('entry/instrument/diffractometer_sample/gam')
+        if delta is not None and gamma is not None:
+            check.two_theta = float(np.rad2deg(np.arccos(np.cos(np.deg2rad(delta)) * np.cos(np.deg2rad(gamma)))))
+
         try:
             group = 'entry/measurement' if 'h' in hdf.get('entry/measurement', {}) \
                 else 'entry/instrument/diffractometer_sample'
