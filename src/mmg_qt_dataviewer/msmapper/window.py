@@ -54,7 +54,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         self.proc_dir = QtWidgets.QLineEdit(
             config.get(C.current_proc) or (get_processing_directory(folder) if folder else ''),
             placeholderText='Folder for corrected scans, beans, logs and the volume')
-        self.range = ScanRange(self.data_dir.text, scan_numbers, self)
+        self.range = ScanRange(self.data_dir.text, scan_numbers, self, all_scans=False)
         self.correct = QtWidgets.QCheckBox(
             'Correct i16 NeXus files', checked=config.get(C.beamline) in (None, 'i16'),
             toolTip='Write a copy of each scan with the DiffCalc UB matrix and full-length NXtransformations, '
@@ -192,11 +192,12 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             ('Data', browse(self.data_dir)),
             ('Processing', browse(self.proc_dir)),
             ('Scans', self.range),
-            ('', row(self.correct, None, button('Check scans', self.check_scans, self))),
+            ('', row(self.correct, None, button('Check scans', self.check_scans, self),
+                     button('View first scan', self.view_first_scan, self))),
         ), title='Scans'))
         layout.addWidget(card(layout=form(
             ('msmapper', browse(self.msmapper, file=True)),
-            ('Output', self.output),
+            ('Output', row(self.output, button('View output', self.open_nexus_viewer, self), stretch=0)),
             ('Mode', row(self.output_mode, self.crystal_frame, None)),
             ('Splitter', row(self.splitter, QtWidgets.QLabel('parameter', objectName='muted'),
                              self.splitter_parameter, None)),
@@ -236,7 +237,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         right = card(self.tabs, layout=row(
             None,
             button('Save analysis to NeXus', self.save_analysis, self),
-            button('Open in NeXus viewer', self.open_nexus_viewer, self),
+            button('Open output in NeXus viewer', self.open_nexus_viewer, self),
             button('Open log', self.open_log, self),
         ))
         main = QtWidgets.QSplitter(Qt.Horizontal, childrenCollapsible=False)
@@ -252,7 +253,8 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             'File': {
                 'Load result…': self.choose_result,
                 'Open log': self.open_log,
-                'Open in NeXus viewer': self.open_nexus_viewer,
+                'Open first scan in NeXus viewer': self.view_first_scan,
+                'Open output in NeXus viewer': self.open_nexus_viewer,
             },
             'Export': {
                 'Save analysis to NeXus': self.save_analysis,
@@ -279,6 +281,12 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         if missing:
             raise FileNotFoundError(f"Scans not found in {self.data_dir.text()}: {missing}")
         return [mapping[n] for n in numbers]
+
+    def output_file(self, files: list[str] | None = None) -> str:
+        """The output file: as typed, or the automatic name in the processing folder"""
+        return self.output.text().strip() or a.output_path(
+            self.proc_dir.text().strip(), [get_scan_number(f) for f in files or self.scan_files()],
+            self.output_format())
 
     def inputs(self) -> a.Inputs:
         """The msmapper options, raising ValueError for any that can't be read"""
@@ -376,8 +384,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
                 f"The processing folder doesn't exist:\n{proc_dir}\n\nCreate it?", 'Create folder'):
             self.statusBar().showMessage('Stopped: the processing folder does not exist')
             return
-        output = self.output.text().strip() or a.output_path(
-            proc_dir, [get_scan_number(f) for f in files], self.output_format())
+        output = self.output_file(files)
         if os.path.exists(output) and not self.ask(
                 f"The output file already exists:\n{output}\n\nOverwrite it?", 'Overwrite'):
             self.statusBar().showMessage('Stopped: the output file already exists')
@@ -588,12 +595,19 @@ class MsMapperWindow(QtWidgets.QMainWindow):
         self.capture(a.save_analysis, self.result)
         self.statusBar().showMessage(f"Analysis saved to {self.result.volume.filename}")
 
-    def open_nexus_viewer(self):
+    def open_nexus_viewer(self, filename: str = ''):
+        """Inspect a file in the NeXus viewer: the loaded result, or else the output file"""
         from ..nexus_viewer import NexusViewer
-        filename = self.result.volume.filename if self.result else self.output.text().strip()
-        if not filename or not os.path.isfile(filename):
-            raise FileNotFoundError('No msmapper result yet')
-        show_window(NexusViewer(filename, self.config))
+        filename = filename or (self.result.volume.filename if self.result else self.output_file())
+        if not os.path.isfile(filename):
+            raise FileNotFoundError(f"No msmapper output yet: {filename}")
+        viewer = NexusViewer(filename, self.config)
+        show_window(viewer)
+        return viewer
+
+    def view_first_scan(self):
+        """Inspect the first input scan in the NeXus viewer"""
+        return self.open_nexus_viewer(self.scan_files()[0])
 
     def open_log(self):
         from ..common import TextWindow

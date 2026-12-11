@@ -14,9 +14,9 @@ from .style import card, form, row, grid, scrollable, fit_to_screen
 
 
 class ScanRange(QtWidgets.QWidget):
-    """Choose scan numbers: type a python expression or generate a range"""
+    """Choose scan numbers: type a python expression or generate a range, with an optional All scans button"""
 
-    def __init__(self, folder_getter, scan_numbers: list[int] | None = None, parent=None):
+    def __init__(self, folder_getter, scan_numbers: list[int] | None = None, parent=None, all_scans: bool = True):
         super().__init__(parent)
         self.folder_getter = folder_getter
         self.text = QtWidgets.QPlainTextEdit(str(list(scan_numbers or [])), maximumHeight=70)
@@ -30,7 +30,8 @@ class ScanRange(QtWidgets.QWidget):
             range_row.addWidget(widget)
         range_row.addWidget(button('Generate', self.generate))
         range_row.addStretch()
-        range_row.addWidget(button('All scans', self.all_scans, self))
+        if all_scans:
+            range_row.addWidget(button('All scans', self.all_scans, self))
         range_row.addWidget(button('Choose…', self.select_scans, self))
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

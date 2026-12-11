@@ -513,6 +513,10 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert os.path.isfile(output), window.console.toPlainText()
     assert window.result is not None and window.result.is_peak, window.console.toPlainText()
     assert window.result.volume.filename == output
+    assert window.output_file() == output
+    assert window.open_nexus_viewer().filename == output
+    assert window.view_first_scan().filename == window.scan_files()[0]
+    assert 'All scans' not in [b.text() for b in window.range.findChildren(QtWidgets.QPushButton)]
     assert 'Pixel step' in window.console.toPlainText()
     assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_workflows_msmapper_bean.json'))
     assert window.table.rowCount() == 5
