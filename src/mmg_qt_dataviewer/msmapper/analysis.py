@@ -34,7 +34,7 @@ FIT_OPTIONS = dict(  # keyword arguments of mmg_toolbox.fitting.multipeakfit
 )
 FIT_PARAMETER_NAMES = ('p1_amplitude, p1_center, p1_sigma, p1_fraction (pvoight only); '
                        'bkg_slope, bkg_intercept (linear) or bkg_amplitude, bkg_decay (exponential)')
-OUTPUT_FORMAT = '{scans}_workflows_msmapper.nxs'  # default output name; {scans} is 1234 or 1234-1240
+OUTPUT_FORMAT = '{scans}_msmapper.nxs'  # default output name; {scans} is 1234 or 1234-1240
 PIXEL_INDEXES = [[0, 0, 0], [1, 1, 1], [2, 2, 2]]  # plus the detector centre, to find the hkl step per pixel
 MAX_CENTRE_DIFFERENCE = 0.3  # largest |hkl| difference between the detector centre and the scan's hkl
 RECIPROCAL_SPACE = '/processed/reciprocal_space'  # Volume_HKL (h-, k-, l-axis) and Coords_HKL
@@ -82,7 +82,7 @@ def corrected_path(processing_dir: str, filename: str) -> str:
 
 def output_path(processing_dir: str, scan_numbers: list[int], fmt: str = OUTPUT_FORMAT) -> str:
     """
-    Name of the msmapper output file from a format like OUTPUT_FORMAT, e.g. 1234_workflows_msmapper.nxs
+    Name of the msmapper output file from a format like OUTPUT_FORMAT, e.g. 1234_msmapper.nxs
     The format can use {scans} (1234 or 1234-1240), {first} and {last}.
     """
     first, last = scan_numbers[0], scan_numbers[-1]

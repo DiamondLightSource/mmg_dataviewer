@@ -39,7 +39,7 @@ CONFIG = {
     C.plot_marker: None,
     C.plot_linestyle: None,
     C.default_colormap: 'twilight',
-    C.msmapper_output: '{scans}_workflows_msmapper.nxs',  # as msmapper.analysis.OUTPUT_FORMAT
+    C.msmapper_output: '{scans}_msmapper.nxs',  # as msmapper.analysis.OUTPUT_FORMAT
 }
 
 

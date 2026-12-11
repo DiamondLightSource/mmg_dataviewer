@@ -384,7 +384,7 @@ def test_msmapper_analysis(tmp_path):
     import h5py
     from mmg_qt_dataviewer.msmapper import analysis as a
 
-    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    filename = str(tmp_path / '1_msmapper.nxs')
     make_msmapper_volume(filename)
     result = a.analyse(a.load_volume(filename))
     assert result.is_peak
@@ -415,7 +415,7 @@ def test_msmapper_analysis(tmp_path):
     for bad in ('p1_center', 'p1_center=two', '=2'):
         with pytest.raises(ValueError):
             a.parse_parameters(bad)
-    assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_workflows_msmapper.nxs'
+    assert a.output_path('/p', [5, 6, 9]) == '/p/5-9_msmapper.nxs'
     assert a.output_path('/p', [5], '{first}_{last}_{scans}.nxs') == '/p/5_5_5.nxs'
     with pytest.raises(ValueError):
         a.output_path('/p', [5], '{scan}.nxs')
@@ -463,7 +463,7 @@ def test_msmapper_analysis(tmp_path):
     assert 'not a plane of constant Qx' in a.volume_slice(hex_result, 0, 20, q=True).title
 
     # Volume_Q: the volume is in q_space, already in Q, so there's no hkl to Q conversion
-    q_file = str(tmp_path / 'q_workflows_msmapper.nxs')
+    q_file = str(tmp_path / 'q_msmapper.nxs')
     make_msmapper_volume(q_file, q_space=True)
     qv = a.load_volume(q_file)
     assert qv.axis_names == ['Qx', 'Qy', 'Qz'] and not qv.is_hkl and not a.has_q(qv)
@@ -541,7 +541,7 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
             break
         assert window.process.waitForFinished(60000), window.console.toPlainText()
         app.processEvents()
-    output = str(tmp_path / 'processing' / '1001-1002_workflows_msmapper.nxs')
+    output = str(tmp_path / 'processing' / '1001-1002_msmapper.nxs')
     assert os.path.isfile(output), window.console.toPlainText()
     assert window.result is not None and window.result.is_peak, window.console.toPlainText()
     assert window.result.volume.filename == output
@@ -550,7 +550,7 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert window.view_first_scan().filename == window.scan_files()[0]
     assert 'All scans' not in [b.text() for b in window.range.findChildren(QtWidgets.QPushButton)]
     assert 'Pixel step' in window.console.toPlainText()
-    assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_workflows_msmapper_bean.json'))
+    assert os.path.isfile(str(tmp_path / 'processing' / '1001-1002_msmapper_bean.json'))
     assert window.table.rowCount() == 5
     assert window.step_label.text().startswith('Step: dh, dk, dl = (') and 'pixel step' in window.step_label.text()
     # multipeakfit options: make_msmapper_volume's peak is a Gaussian with sigma 0.01
@@ -692,7 +692,7 @@ def test_msmapper_export(tmp_path):
     with pytest.raises(ValueError, match='.obj or .ply'):
         export.write_mesh(str(tmp_path / 'mesh.stl'), verts, faces)
 
-    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    filename = str(tmp_path / '1_msmapper.nxs')
     make_msmapper_volume(filename)
     volume = a.load_volume(filename)
     for cartesian in (True, False):
@@ -716,7 +716,7 @@ def test_msmapper_3d(app, tmp_path):
     pytest.importorskip('pyqtgraph')
     from mmg_qt_dataviewer.msmapper import analysis as a, view3d
 
-    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    filename = str(tmp_path / '1_msmapper.nxs')
     make_msmapper_volume(filename)
     result = a.analyse(a.load_volume(filename), fit=False)
     verts, faces = view3d.compute_mesh(result, 0.5 * result.volume.volume.max())
