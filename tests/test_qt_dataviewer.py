@@ -105,7 +105,9 @@ def experiment(tmp_path_factory):
 @pytest.fixture(scope='module')
 def app():
     from mmg_qt_dataviewer.common import get_app
-    return get_app()
+    app = get_app()
+    app.setProperty('running', True)  # so show_window doesn't start an event loop that would block the tests
+    return app
 
 
 @pytest.fixture
@@ -361,6 +363,11 @@ def make_msmapper_volume(filename: str, q_space: bool = False):
             space['h-axis'], space['k-axis'], space['l-axis'] = h, k, l
         space['volume'], space['weight'] = volume, np.ones_like(volume)
         entry = nx.create_group('entry0')
+        for group, nx_class in ((nx['processed'], 'NXentry'), (space, 'NXdata'), (entry, 'NXentry')):
+            group.attrs['NX_class'] = nx_class  # NeXus classes, as in real msmapper files, for the NeXus viewer
+        space.attrs['signal'] = 'volume'
+        nx.attrs['default'] = 'processed'
+        nx['processed'].attrs['default'] = space.name.split('/')[-1]
         entry['scan_command'] = 'scan hkl [0, 0, 1.95] [0, 0, 2.05] [0, 0, 0.0025] pil 1'
         entry['sample/name'] = 'test crystal'
         entry['sample/unit_cell'] = [[4., 4., 4., 90., 90., 90.]]
@@ -689,9 +696,9 @@ def test_msmapper_3d(app, tmp_path):
         pytest.skip(f"OpenGL unavailable: {e}")
     widget.set_result(result)
     assert widget.coords.isEnabled() and widget.cartesian
-    count = len(widget.labels)
     widget.coords.setCurrentIndex(1)
-    assert not widget.cartesian and len(widget.labels) == count
+    texts = [label.text for label, _ in widget.labels]
+    assert not widget.cartesian and {'h (r.l.u.)', 'k (r.l.u.)', 'l (r.l.u.)', 'h', 'k', 'l'} <= set(texts)
     assert 'h, k, l (r.l.u.)' in widget.info.text()
     assert widget.levels.count() == len(a.iso_levels(result))
     widget.opacity.setValue(50)
