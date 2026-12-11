@@ -600,6 +600,7 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     slices.redraw()
     assert not slices.error.text()
     window.save_analysis()
+    assert os.path.getsize(window.export_volume(str(tmp_path / 'volume.vts'))) > 0
     window.tabs.setCurrentWidget(window.tab3d)  # the 3D view, or the install hint without pyqtgraph
     app.processEvents()
 
@@ -616,6 +617,43 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     assert window.result.volume.axis_names == ['Qx', 'Qy', 'Qz'] and window.result.is_peak
     assert window.step_label.text().startswith('Step: dQx, dQy, dQz = (')
     window.close()
+
+
+def test_msmapper_export(tmp_path):
+    """Isosurface meshes as OBJ and PLY, and the volume as a VTK structured grid, read back"""
+    from mmg_qt_dataviewer.msmapper import analysis as a, export
+    verts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1.5]])
+    faces = np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]])
+    export.write_mesh(str(tmp_path / 'mesh.obj'), verts, faces, 'a\nb')
+    lines = (tmp_path / 'mesh.obj').read_text().splitlines()
+    assert lines[:2] == ['# a', '# b'] and lines[5] == 'v 0 0 1.5' and lines[-1] == 'f 2 3 4'
+    export.write_mesh(str(tmp_path / 'mesh.ply'), verts, faces, 'a')
+    data = (tmp_path / 'mesh.ply').read_bytes()
+    header, body = data.split(b'end_header\n')
+    assert b'element vertex 4' in header and b'element face 4' in header and b'comment a' in header
+    assert np.allclose(np.frombuffer(body[:48], '<f4').reshape(4, 3), verts)
+    triangles = np.frombuffer(body[48:], dtype=[('n', 'u1'), ('index', '<i4', (3,))])
+    assert (triangles['n'] == 3).all() and (triangles['index'] == faces).all()
+    with pytest.raises(ValueError, match='.obj or .ply'):
+        export.write_mesh(str(tmp_path / 'mesh.stl'), verts, faces)
+
+    filename = str(tmp_path / '1_workflows_msmapper.nxs')
+    make_msmapper_volume(filename)
+    volume = a.load_volume(filename)
+    for cartesian in (True, False):
+        vts = str(tmp_path / f"volume_{cartesian}.vts")
+        export.write_vts(vts, volume, cartesian)
+        intensity, points, shape = export.read_vts(vts)
+        assert shape == volume.volume.shape
+        assert np.allclose(intensity.reshape(shape, order='F'), volume.volume, rtol=1e-6)
+        index = (3, 7, 30)  # the first axis changes fastest
+        n = index[0] + shape[0] * (index[1] + shape[1] * index[2])
+        assert np.allclose(points[n], a.voxel_coordinates(volume, [index], cartesian)[0], atol=1e-5)
+    import dataclasses
+    hexagonal = dataclasses.replace(volume, unit_cell=np.array([3., 3., 5., 90., 90., 120.]))
+    export.write_vts(str(tmp_path / 'hex.vts'), hexagonal)
+    points = export.read_vts(str(tmp_path / 'hex.vts'))[1]
+    assert np.allclose(points[-1], a.voxel_coordinates(hexagonal, [[40, 40, 40]])[0], atol=1e-5)
 
 
 def test_msmapper_3d(app, tmp_path):
@@ -658,6 +696,14 @@ def test_msmapper_3d(app, tmp_path):
     assert widget.levels.count() == len(a.iso_levels(result))
     widget.opacity.setValue(50)
     widget.step.setValue(2)
+    assert widget.save_mesh(str(tmp_path / 'iso.ply')) and os.path.getsize(tmp_path / 'iso.ply') > 0
+    assert widget.save_volume(str(tmp_path / 'iso.vts'))
+    assert view3d.export.read_vts(str(tmp_path / 'iso.vts'))[2] == result.volume.volume.shape
+    try:
+        filename = widget.save_image(str(tmp_path / 'isosurface.png'))
+    except RuntimeError as e:  # offscreen Qt may not have a working OpenGL framebuffer
+        pytest.skip(str(e))
+    assert os.path.getsize(filename) > 0
 
 
 def test_msmapper_3d_hint(app, config, monkeypatch):

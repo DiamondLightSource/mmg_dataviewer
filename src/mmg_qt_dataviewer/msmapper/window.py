@@ -258,6 +258,7 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             },
             'Export': {
                 'Save analysis to NeXus': self.save_analysis,
+                'Volume for ParaView (.vts)…': self.export_volume,
                 'Jupyter notebook…': self.export_notebook,
             },
         }, config)
@@ -615,6 +616,21 @@ class MsMapperWindow(QtWidgets.QMainWindow):
             raise FileNotFoundError('No log yet: run msmapper first')
         with open(self.log_file) as f:
             show_window(TextWindow(f.read(), os.path.basename(self.log_file)))
+
+    def export_volume(self, filename: str = ''):
+        """Save the volume as a VTK structured grid, in the 3D tab's coordinates (Q if it hasn't been opened)"""
+        from . import export
+        if self.result is None:
+            raise ValueError('Run msmapper or load a result first')
+        if not filename:
+            default = os.path.splitext(self.result.volume.filename)[0] + '.vts'
+            filename, _ = QtWidgets.QFileDialog.getSaveFileName(self, 'Save volume', default, export.VOLUME_FILTER)
+            if not filename:
+                return
+        cartesian = self.view3d.cartesian if self.view3d else True
+        self.capture(export.write_vts, filename, self.result.volume, cartesian)
+        self.statusBar().showMessage(f"Volume saved to {filename}")
+        return filename
 
     def export_notebook(self):
         from ..processing import create_notebook_file

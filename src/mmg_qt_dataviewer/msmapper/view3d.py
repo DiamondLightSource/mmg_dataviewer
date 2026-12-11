@@ -6,6 +6,7 @@ them, and only inside functions. compute_mesh needs no OpenGL context, so it can
 """
 import importlib.util
 import itertools
+import os
 
 import numpy as np
 from PySide6 import QtWidgets
@@ -13,9 +14,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QVector3D
 from matplotlib.ticker import MaxNLocator
 
-from ..common import show_window, tool_button
+from ..common import show_window, tool_button, run_safely
 from ..style import CURRENT, row, fit_to_screen
-from . import analysis as a
+from . import analysis as a, export
 
 INSTALL_HINT = "The 3D view needs the optional pyqtgraph extra:\n    pip install 'mmg-tk-dataviewer[3d]'"
 GL_HINT = ('OpenGL could not be started. Over ssh -X try NoMachine or FastX instead, '
@@ -117,6 +118,7 @@ class Isosurface3D(QtWidgets.QWidget):
         super().__init__(parent)
         import pyqtgraph.opengl as gl
         self.result: a.Analysis | None = None
+        self.mesh_data: tuple[np.ndarray, np.ndarray] = (np.zeros((0, 3)), np.zeros((0, 3), dtype=int))
         self.coords = QtWidgets.QComboBox(
             toolTip='Q: Cartesian Q, showing the true shape of non-orthogonal cells.\n'
                     'hkl: the h, k, l axes drawn at right angles. Needs a unit cell in the file.')
@@ -150,6 +152,7 @@ class Isosurface3D(QtWidgets.QWidget):
             QtWidgets.QLabel('Step'), self.step,
             QtWidgets.QLabel('Opacity'), self.opacity, None,
             tool_button('Reset view', self.reset_view, 'Centre the view on the volume'),
+            self.export_button(),
             tool_button('Pop out', self.popout, 'Open in a larger window'),
         ))
         layout.addWidget(self.view, 1)
@@ -233,6 +236,7 @@ class Isosurface3D(QtWidgets.QWidget):
         QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             verts, faces = compute_mesh(self.result, self.levels.currentData(), self.step.value(), self.cartesian)
+            self.mesh_data = (verts, faces)
             if len(faces):
                 self.mesh.setMeshData(meshdata=gl.MeshData(vertexes=verts, faces=faces))
             self.mesh.setVisible(len(faces) > 0)
@@ -262,6 +266,73 @@ class Isosurface3D(QtWidgets.QWidget):
         centre = (pos.min(axis=0) + pos.max(axis=0)) / 2
         size = float(np.linalg.norm(pos.max(axis=0) - pos.min(axis=0))) or 1.
         self.view.setCameraPosition(pos=QVector3D(*centre), distance=1.5 * size, elevation=20, azimuth=-60)
+
+    def export_button(self) -> QtWidgets.QToolButton:
+        menu = QtWidgets.QMenu(self)
+        for name, fn in (('Image (PNG, JPEG, TIFF)…', self.save_image),
+                         ('Isosurface mesh (OBJ, PLY)…', self.save_mesh),
+                         ('Volume (VTK .vts)…', self.save_volume)):
+            menu.addAction(name).triggered.connect(lambda *_, fn=fn: run_safely(self, fn))
+        return QtWidgets.QToolButton(
+            text='Export', menu=menu, popupMode=QtWidgets.QToolButton.InstantPopup,
+            toolTip='Save the view as an image, the isosurface as a mesh for ParaView, Blender or MeshLab, '
+                    'or the whole volume for ParaView')
+
+    def _save_name(self, title: str, suffix: str, file_filter: str) -> str:
+        default = os.path.splitext(self.result.volume.filename)[0] + suffix
+        filename, _ = QtWidgets.QFileDialog.getSaveFileName(self, title, default, file_filter)
+        return filename
+
+    def comment(self) -> str:
+        """Where an exported mesh came from, written into the file"""
+        return (f"msmapper isosurface of {self.result.volume.filename}\n"
+                f"level {self.levels.currentText()}, step {self.step.value()}, "
+                f"coordinates {a.coordinate_label(self.result.volume, self.cartesian)}")
+
+    def save_mesh(self, filename: str = ''):
+        """Save the isosurface as shown (level, step and coordinates) as OBJ or PLY, from the file extension"""
+        if self.result is None:
+            raise ValueError('Run msmapper or load a result first')
+        verts, faces = self.mesh_data
+        if len(faces) == 0:
+            raise ValueError('There is no isosurface at this level: choose another level')
+        filename = filename or self._save_name('Save isosurface mesh', '_isosurface.obj', export.MESH_FILTER)
+        if not filename:
+            return
+        export.write_mesh(filename, verts, faces, self.comment())
+        self.info.setText(f"{len(faces):,} triangles saved to {filename}")
+        return filename
+
+    def save_volume(self, filename: str = ''):
+        """Save the whole volume as a VTK structured grid, in the coordinates shown"""
+        if self.result is None:
+            raise ValueError('Run msmapper or load a result first')
+        filename = filename or self._save_name('Save volume', '.vts', export.VOLUME_FILTER)
+        if not filename:
+            return
+        QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            export.write_vts(filename, self.result.volume, self.cartesian)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.info.setText(f"Volume saved to {filename}")
+        return filename
+
+    def save_image(self, filename: str = ''):
+        """Save the 3D view as an image, at the widget's size (PNG, JPEG, TIFF or BMP from the file extension)"""
+        if self.result is None:
+            raise ValueError('Run msmapper or load a result first')
+        filename = filename or self._save_name(
+            'Save image', '_isosurface.png', 'PNG (*.png);;JPEG (*.jpg *.jpeg);;TIFF (*.tif *.tiff);;BMP (*.bmp)')
+        if not filename:
+            return
+        image = self.view.grabFramebuffer()
+        if image.isNull():
+            raise RuntimeError(f"The 3D view could not be read: OpenGL isn't working.\n{GL_HINT}")
+        if not image.save(filename):
+            raise OSError(f"Could not save the image to {filename}")
+        self.info.setText(f"Image saved to {filename}")
+        return filename
 
     def popout(self):
         if self.result is None:
