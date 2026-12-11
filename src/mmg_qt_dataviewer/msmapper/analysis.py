@@ -37,7 +37,9 @@ FIT_PARAMETER_NAMES = ('p1_amplitude, p1_center, p1_sigma, p1_fraction (pvoight 
 OUTPUT_FORMAT = '{scans}_workflows_msmapper.nxs'  # default output name; {scans} is 1234 or 1234-1240
 PIXEL_INDEXES = [[0, 0, 0], [1, 1, 1], [2, 2, 2]]  # plus the detector centre, to find the hkl step per pixel
 MAX_CENTRE_DIFFERENCE = 0.3  # largest |hkl| difference between the detector centre and the scan's hkl
-RECIPROCAL_SPACE = '/processed/reciprocal_space'
+RECIPROCAL_SPACE = '/processed/reciprocal_space'  # Volume_HKL (h-, k-, l-axis) and Coords_HKL
+Q_SPACE = '/processed/q_space'  # Volume_Q: x-, y-, z-axis in Å⁻¹
+Q_AXES = {'x': 'Qx', 'y': 'Qy', 'z': 'Qz'}
 CUT_RATIOS = (1e-3, 1e-2, 1e-1)  # fractions of the maximum intensity marked on the histogram
 MAX_ISO_VOXELS = 2_000_000  # isosurfaces stride through larger volumes, to stay quick with software OpenGL
 
@@ -300,7 +302,10 @@ class Volume:
 
 
 def load_volume(filename: str, normalise_solid_angle: bool = True) -> Volume:
-    """Load the volume and its axes from an msmapper output file"""
+    """
+    Load the volume and its axes from an msmapper output file:
+    h, k, l from Volume_HKL, or Qx, Qy, Qz (Å⁻¹) from Volume_Q, which needs no conversion to Q
+    """
     with h5py.File(filename, 'r') as hdf:
         def get(path, default=0.):
             dataset = hdf.get(path)
@@ -311,11 +316,16 @@ def load_volume(filename: str, normalise_solid_angle: bool = True) -> Volume:
             value = value.decode() if isinstance(value, bytes) else value
             return str(np.squeeze(value)) if not isinstance(value, str) else value
 
-        group = hdf[RECIPROCAL_SPACE]
+        path = next((p for p in (RECIPROCAL_SPACE, Q_SPACE) if f"{p}/volume" in hdf), None)
+        if path is None:
+            raise KeyError(f"No msmapper volume in {filename}: expected {RECIPROCAL_SPACE} or {Q_SPACE}")
+        group = hdf[path]
         names = [name[:-5] for name in group if name.endswith('-axis')]
-        if all(n in names for n in 'hkl'):
-            names = ['h', 'k', 'l']
+        for order in ('hkl', 'xyz'):
+            if all(n in names for n in order):
+                names = list(order)
         axes = [group[f"{name}-axis"][...] for name in names]
+        names = [Q_AXES.get(name, name) for name in names]
         volume = group['volume'][...]
         # metadata linked from the original scan file
         scan_command = get_str('/entry0/user_input/cmd') or get_str('/entry0/scan_command')

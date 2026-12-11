@@ -339,8 +339,11 @@ def test_xmcd_visualiser(app, xas_experiment, config):
     window.close()
 
 
-def make_msmapper_volume(filename: str):
-    """Write an msmapper output file: a Gaussian peak at (0, 0, 2) of a cubic a=4A cell, at 8 keV"""
+def make_msmapper_volume(filename: str, q_space: bool = False):
+    """
+    Write an msmapper output file: a Gaussian peak at (0, 0, 2) of a cubic a=4A cell, at 8 keV.
+    Volume_HKL, or if q_space Volume_Q, with the same volume on x, y, z axes in Å⁻¹ (Q = 2pi/4 hkl)
+    """
     import h5py
     import numpy as np
     h = np.linspace(-0.05, 0.05, 41)
@@ -350,8 +353,12 @@ def make_msmapper_volume(filename: str):
     peak = 1e13 * np.exp(-(hh ** 2 + kk ** 2 + (ll - 2) ** 2) / (2 * 0.01 ** 2))
     volume = peak + np.random.default_rng(1).uniform(0.5, 1.5, hh.shape) * 1e8
     with h5py.File(filename, 'w') as nx:
-        space = nx.create_group('processed/reciprocal_space')
-        space['h-axis'], space['k-axis'], space['l-axis'] = h, k, l
+        if q_space:
+            space = nx.create_group('processed/q_space')
+            space['x-axis'], space['y-axis'], space['z-axis'] = (2 * np.pi / 4 * axis for axis in (h, k, l))
+        else:
+            space = nx.create_group('processed/reciprocal_space')
+            space['h-axis'], space['k-axis'], space['l-axis'] = h, k, l
         space['volume'], space['weight'] = volume, np.ones_like(volume)
         entry = nx.create_group('entry0')
         entry['scan_command'] = 'scan hkl [0, 0, 1.95] [0, 0, 2.05] [0, 0, 0.0025] pil 1'
@@ -447,6 +454,24 @@ def test_msmapper_analysis(tmp_path):
     hex_result = a.analyse(hexagonal, fit=False)
     assert 'not a plane' not in a.volume_slice(hex_result, 2, 20, q=True).title  # constant l is constant Qz
     assert 'not a plane of constant Qx' in a.volume_slice(hex_result, 0, 20, q=True).title
+
+    # Volume_Q: the volume is in q_space, already in Q, so there's no hkl to Q conversion
+    q_file = str(tmp_path / 'q_workflows_msmapper.nxs')
+    make_msmapper_volume(q_file, q_space=True)
+    qv = a.load_volume(q_file)
+    assert qv.axis_names == ['Qx', 'Qy', 'Qz'] and not qv.is_hkl and not a.has_q(qv)
+    assert np.allclose(qv.volume, v.volume)
+    assert a.coordinate_label(qv) == 'Qx, Qy, Qz (Å⁻¹)' and a.hkl_directions(qv) is None
+    assert np.allclose(a.voxel_coordinates(qv, [[20, 20, 20]]), [[0, 0, np.pi]])
+    q_result = a.analyse(qv, fit=False)
+    assert q_result.is_peak and np.allclose(q_result.peak_position, [0, 0, np.pi], atol=1e-3)
+    assert np.allclose([q.max() for q in q_result.q], [qv.axes[0].max(), qv.axes[1].max(), qv.axes[2].max()])
+    assert q_result.q_bins[np.argmax(q_result.q_mean)] == pytest.approx(np.pi, abs=0.01)
+    with h5py.File(q_file, 'a') as hdf:
+        del hdf['processed/q_space']
+    with pytest.raises(KeyError, match='No msmapper volume'):
+        a.load_volume(q_file)
+
     h, k, l = a.hkl_directions(hexagonal)  # a* and b* at 60 degrees in Q, along x, y, z in hkl
     assert np.dot(h, k) == pytest.approx(0.5) and np.allclose(l, [0, 0, 1])
     assert np.allclose(a.hkl_directions(hexagonal, cartesian=False), np.eye(3))
@@ -462,7 +487,7 @@ if bean['outputMode'] == 'Coords_HKL':
     with h5py.File(bean['output'], 'w') as nx:
         nx['processed/reciprocal_space/coordinates'] = [[0.001 * n, 0, 2] for n in range(len(bean['pixelIndexes']))]
 else:
-    make_msmapper_volume(bean['output'])
+    make_msmapper_volume(bean['output'], q_space=bean['outputMode'] == 'Volume_Q')
 '''
 
 
@@ -577,6 +602,19 @@ def test_msmapper_window(app, experiment, config, tmp_path, exec_path):
     window.save_analysis()
     window.tabs.setCurrentWidget(window.tab3d)  # the 3D view, or the install hint without pyqtgraph
     app.processEvents()
+
+    # Volume_Q: msmapper writes the volume to /processed/q_space, with x, y, z axes already in Q
+    window.output_mode.setCurrentText('Volume_Q')
+    window.output.setText(str(tmp_path / 'processing' / 'q_msmapper.nxs'))
+    window.run()
+    for _ in range(5):
+        if window.process is None:
+            break
+        assert window.process.waitForFinished(60000), window.console.toPlainText()
+        app.processEvents()
+    assert window.result.volume.filename == window.output.text(), window.console.toPlainText()
+    assert window.result.volume.axis_names == ['Qx', 'Qy', 'Qz'] and window.result.is_peak
+    assert window.step_label.text().startswith('Step: dQx, dQy, dQz = (')
     window.close()
 
 
