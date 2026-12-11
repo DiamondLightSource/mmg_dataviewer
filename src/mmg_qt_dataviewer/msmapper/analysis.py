@@ -160,6 +160,7 @@ def coords_bean(filename: str, output: str, pixel_indexes: list[list[int]]) -> d
 class ScanCheck:
     """Values from a scan file that msmapper relies on, with any problems found"""
     filename: str
+    scan_command: str = ''
     hkl: np.ndarray | None = None
     hkl_range: str = ''
     detector: str = ''
@@ -178,6 +179,7 @@ class ScanCheck:
     def summary(self) -> str:
         lines = [
             f"File: {self.filename}",
+            f"Scan command: {self.scan_command or '?'}",
             f"HKL: {np.round(self.hkl, 3).tolist() if self.hkl is not None else '?'} {self.hkl_range}",
             f"Detector: {self.detector or '?'}",
             f"Dataset shape: {self.shape}, centre: {self.centre}",
@@ -197,10 +199,29 @@ class ScanCheck:
         return '\n'.join(lines)
 
 
+def read_str(hdf: h5py.File, path: str) -> str:
+    """A string dataset, or '' if it isn't in the file"""
+    dataset = hdf.get(path)
+    if not isinstance(dataset, h5py.Dataset):
+        return ''
+    value = dataset[()]
+    value = value.decode() if isinstance(value, bytes) else value
+    return str(np.squeeze(value)) if not isinstance(value, str) else value
+
+
+def scan_command(hdf: h5py.File, entry: str = 'entry') -> str:
+    """The scan command of a scan file (entry) or an msmapper output file (entry0, linked from the scan)"""
+    return read_str(hdf, f"/{entry}/user_input/cmd") or read_str(hdf, f"/{entry}/scan_command")
+
+
 def check_scan(filename: str) -> ScanCheck:
-    """Read the hkl, detector, energy, unit cell, two-theta, UB matrix and NXtransformations from an (i16) scan file"""
+    """
+    Read the scan command, hkl, detector, energy, unit cell, two-theta, UB matrix and NXtransformations
+    from an (i16) scan file
+    """
     check = ScanCheck(filename)
     with h5py.File(filename, 'r') as hdf:
+        check.scan_command = scan_command(hdf)
         def mean(path) -> float | None:
             dataset = hdf.get(path)
             return float(np.mean(dataset[()])) if isinstance(dataset, h5py.Dataset) else None
@@ -331,11 +352,6 @@ def load_volume(filename: str, normalise_solid_angle: bool = True) -> Volume:
             dataset = hdf.get(path)
             return dataset[()] if isinstance(dataset, h5py.Dataset) else default
 
-        def get_str(path) -> str:
-            value = get(path, '')
-            value = value.decode() if isinstance(value, bytes) else value
-            return str(np.squeeze(value)) if not isinstance(value, str) else value
-
         path = next((p for p in (RECIPROCAL_SPACE, Q_SPACE) if f"{p}/volume" in hdf), None)
         if path is None:
             raise KeyError(f"No msmapper volume in {filename}: expected {RECIPROCAL_SPACE} or {Q_SPACE}")
@@ -348,7 +364,7 @@ def load_volume(filename: str, normalise_solid_angle: bool = True) -> Volume:
         names = [Q_AXES.get(name, name) for name in names]
         volume = group['volume'][...]
         # metadata linked from the original scan file
-        scan_command = get_str('/entry0/user_input/cmd') or get_str('/entry0/scan_command')
+        command = scan_command(hdf, 'entry0')
         unit_cell = np.squeeze(get('/entry0/sample/unit_cell', None)) if '/entry0/sample/unit_cell' in hdf else None
         # pixel size and detector distance (mm) of the first detector that has them
         pixel_size, distance = 0.1, 1000.
@@ -363,8 +379,8 @@ def load_volume(filename: str, normalise_solid_angle: bool = True) -> Volume:
             axes=axes,
             axis_names=names,
             volume=volume,
-            scan_command=scan_command,
-            crystal=get_str('/entry0/sample/name'),
+            scan_command=command,
+            crystal=read_str(hdf, '/entry0/sample/name'),
             temperature=float(np.squeeze(get('/entry0/instrument/temperature_controller/Tsample'))),
             unit_cell=unit_cell,
             energy=float(np.squeeze(get('/entry0/sample/beam/incident_energy'))),

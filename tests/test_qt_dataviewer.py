@@ -636,14 +636,17 @@ def test_msmapper_check_scan(tmp_path):
         sample['h'], sample['k'], sample['l'] = np.zeros(5), np.full(5, -2.), np.linspace(4.9, 5.1, 5)
         sample['delta'], sample['gam'] = np.full(5, 60.), np.full(5, 60.)
         nx['entry/sample/beam/incident_energy'] = [12.]
+        nx['entry/scan_command'] = 'scan hkl [0, -2, 4.9] [0, -2, 5.1] [0, 0, 0.05] pil3_100k 1'
         nx['entry/sample/unit_cell'] = [[3.904, 3.904, 3.904, 90., 90., 90.]]
         detector = nx.create_group('entry/instrument/pil3_100k')
         detector.attrs['NX_class'] = 'NXdetector'
         detector['data'] = np.zeros((5, 4, 6))
     check = a.check_scan(filename)
+    assert check.scan_command.startswith('scan hkl [0, -2, 4.9]')
     assert check.energy == 12 and np.allclose(check.unit_cell, [3.904, 3.904, 3.904, 90, 90, 90])
     assert check.two_theta == pytest.approx(75.522, abs=1e-3)  # cos(2theta) = cos(60) cos(60)
     summary = check.summary()
+    assert 'Scan command: scan hkl [0, -2, 4.9]' in summary
     assert 'Energy: 12.000 keV' in summary and 'Two-theta: 75.522°' in summary
     assert 'Unit cell: 3.904, 3.904, 3.904, 90.00, 90.00, 90.00' in summary
     assert 'Dataset shape: (5, 4, 6), centre: [2, 2, 3]' in summary
@@ -651,7 +654,7 @@ def test_msmapper_check_scan(tmp_path):
     with h5py.File(bare, 'w') as nx:
         nx.create_group('entry')
     summary = a.check_scan(bare).summary()
-    assert 'Energy: ?' in summary and 'Unit cell: ?' in summary and 'Two-theta: ?' in summary
+    assert 'Scan command: ?' in summary and 'Energy: ?' in summary and 'Unit cell: ?' in summary and 'Two-theta: ?' in summary
 
 
 def test_msmapper_cli(app, experiment, tmp_path):
