@@ -6,12 +6,12 @@ import webbrowser
 
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 
 from mmg_toolbox import version_info
-from .style import apply_theme, setup_fonts, style_axes, fit_to_screen
+from .style import apply_theme, setup_fonts, style_axes, fit_to_screen, CURRENT
 
 DOCS_URL = 'https://diamondlightsource.github.io/mmg_toolbox'
 WINDOWS = []  # keep references to open windows so they aren't garbage collected
@@ -49,6 +49,57 @@ def monospace() -> QFont:
                       'Noto Sans Mono', font.family()])
     font.setStyleHint(QFont.Monospace)
     return font
+
+
+class NumberedText(QtWidgets.QPlainTextEdit):
+    """Monospace text without line wrapping, with line numbers down the left side"""
+
+    def __init__(self, **kwargs):
+        super().__init__(font=monospace(), **kwargs)
+        self.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.numbers = _LineNumbers(self)
+        self.blockCountChanged.connect(self.update_margin)
+        self.updateRequest.connect(self.update_numbers)
+        self.update_margin()
+
+    def number_width(self) -> int:
+        return 10 + self.fontMetrics().horizontalAdvance('9') * len(str(self.blockCount()))
+
+    def update_margin(self, *_):
+        self.setViewportMargins(self.number_width(), 0, 0, 0)
+
+    def update_numbers(self, rect, dy: int):
+        if dy:
+            self.numbers.scroll(0, dy)
+        else:
+            self.numbers.update(0, rect.y(), self.numbers.width(), rect.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        rect = self.contentsRect()
+        self.numbers.setGeometry(rect.left(), rect.top(), self.number_width(), rect.height())
+
+    def paint_numbers(self, event):
+        painter = QPainter(self.numbers)
+        painter.fillRect(event.rect(), QColor(CURRENT['alt']))
+        painter.setPen(QColor(CURRENT['muted']))
+        painter.setFont(self.font())
+        height = self.fontMetrics().height()
+        block = self.firstVisibleBlock()
+        top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
+        while block.isValid() and top <= event.rect().bottom():
+            if block.isVisible():
+                painter.drawText(0, top, self.numbers.width() - 5, height, Qt.AlignRight, str(block.blockNumber() + 1))
+            top += round(self.blockBoundingRect(block).height())
+            block = block.next()
+        painter.end()
+
+
+class _LineNumbers(QtWidgets.QWidget):
+    """The line number margin of a NumberedText, painted by the text widget"""
+
+    def paintEvent(self, event):
+        self.parent().paint_numbers(event)
 
 
 def about_text() -> str:

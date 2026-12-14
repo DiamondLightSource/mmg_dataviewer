@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor, QTextDocument
 
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
-from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely
+from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely, NumberedText
 from .config import C, get_config
 from .style import card, row, CURRENT
 
@@ -27,12 +27,13 @@ def text_view() -> QtWidgets.QPlainTextEdit:
 
 class NexusViewer(QtWidgets.QMainWindow):
     """
-    Tree, NeXus, HdfMap, text and plot views of a file, with search and expression evaluation.
+    Tree, HdfMap, summary, NeXus, text and plot views of a file, with search and expression evaluation.
     Each tab reads the file only when it is first opened, and the NexusMap is only made when needed.
     The Plot tab also creates its plots (and imports matplotlib) only when first opened.
     """
 
     STRING_TABS = {  # tab name: function of the viewer returning the text
+        'Summary': lambda v: v.summary(),
         'NeXus': lambda v: v.hdf_map().info_nexus(),
         'Tree String': lambda v: hdfmap.hdf_tree_string(v.filename),
         'NeXus2SRS': lambda v: _nexus2srs(v.hdf_map()),
@@ -60,8 +61,27 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.tabs.addTab(self.tree, 'HDF Tree')
         self.tabs.addTab(self.namespace, 'HdfMap')
         self.string_views = {name: text_view() for name in self.STRING_TABS}
+        # Summary: the config metadata expression, evaluated (by default) or as text to edit, with line numbers
+        self.string_views['Summary'] = NumberedText(readOnly=True)
+        self.summary_button = QtWidgets.QPushButton(
+            'Summary', checkable=True, autoExclusive=True,
+            toolTip='The summary of the file, from the metadata expression')
+        self.expression_button = QtWidgets.QPushButton(
+            'Expression', checkable=True, autoExclusive=True,
+            toolTip='The metadata expression from the config, to edit.\n'
+                    'Switch back to Summary to apply the changes.')
+        self.summary_button.setChecked(True)
+        self.summary_button.toggled.connect(self.show_summary)
+        self.expression_edit = NumberedText()
+        self.summary_tab = QtWidgets.QWidget()
+        summary_layout = QtWidgets.QVBoxLayout(self.summary_tab)
+        summary_layout.setContentsMargins(0, 0, 0, 4)
+        summary_layout.addWidget(self.string_views['Summary'])
+        summary_layout.addWidget(self.expression_edit)
+        summary_layout.addLayout(row(self.summary_button, self.expression_button, None))
+        self.expression_edit.setHidden(True)
         for name, view in self.string_views.items():
-            self.tabs.addTab(view, name)
+            self.tabs.addTab(self.summary_tab if name == 'Summary' else view, name)
         # Plot: the data viewer's line plot and detector image, created when the tab is first opened
         self.line = self.image = None
         self.plot_tab = QtWidgets.QWidget()
@@ -152,6 +172,26 @@ class NexusViewer(QtWidgets.QMainWindow):
             self.map = hdfmap.create_nexus_map(self.filename)
         return self.map
 
+    def summary(self) -> str:
+        """The scan summary from the config metadata expression, as in the data viewer's Details tab"""
+        hdf_map = self.hdf_map()
+        with hdfmap.load_hdf(self.filename) as hdf:
+            return hdf_map.format_hdf(hdf, self.config.get(C.metadata_string, ''))
+
+    def show_summary(self, summary: bool = True):
+        """Switch the Summary tab between the summary and the expression, applying any edits to the expression"""
+        if summary:
+            expression = self.expression_edit.toPlainText()
+            if expression != self.config.get(C.metadata_string, ''):
+                self.config[C.metadata_string] = expression
+                if 'Summary' in self.loaded:
+                    self._fill_tab('Summary')
+        else:
+            self.expression_edit.setPlainText(self.config.get(C.metadata_string, ''))
+        self.string_views['Summary'].setHidden(not summary)
+        self.expression_edit.setHidden(summary)
+        self.filter_tree(self.search.text())
+
     def load_tab(self):
         """Fill the current tab from the file the first time it is shown, then apply the search"""
         name = self.tabs.tabText(self.tabs.currentIndex())
@@ -231,7 +271,10 @@ class NexusViewer(QtWidgets.QMainWindow):
 
     def current_view(self) -> QtWidgets.QPlainTextEdit | None:
         """The text view of the current tab, or None for the tree tabs"""
-        return self.string_views.get(self.tabs.tabText(self.tabs.currentIndex()))
+        name = self.tabs.tabText(self.tabs.currentIndex())
+        if name == 'Summary' and self.expression_button.isChecked():
+            return self.expression_edit
+        return self.string_views.get(name)
 
     def pattern(self, text: str) -> str:
         """Regular expression for the search text: literal, and with Whole word, no word characters either side"""
