@@ -280,9 +280,19 @@ def test_nexus_viewer_summary(app, experiment, config):
     viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'), config)
     summary = viewer.string_views['Summary']
     assert 'Summary' not in viewer.loaded and not summary.toPlainText()
-    viewer.tabs.setCurrentWidget(summary)
+    viewer.tabs.setCurrentWidget(viewer.summary_tab)
     text = summary.toPlainText()
     assert 'i16-1001.nxs' in text and 'cmd = scan x 0 1' in text
+    assert viewer.summary_button.isChecked() and viewer.expression_edit.isHidden()  # summary by default
+    # Expression shows the config expression, to edit; Summary applies the edit
+    viewer.expression_button.setChecked(True)
+    assert summary.isHidden() and not viewer.expression_edit.isHidden()
+    assert viewer.expression_edit.toPlainText() == config[C.metadata_string]
+    assert viewer.current_view() is viewer.expression_edit
+    viewer.expression_edit.setPlainText('scan: {scan_command}')
+    viewer.summary_button.setChecked(True)
+    assert config[C.metadata_string] == 'scan: {scan_command}'
+    assert summary.toPlainText().startswith('scan: scan x 0 1') and not summary.isHidden()
     # a new file shows its own summary, using the current expression
     config[C.metadata_string] = 'file: {filename}'
     viewer.load_file(os.path.join(experiment, 'i16-1002.nxs'))

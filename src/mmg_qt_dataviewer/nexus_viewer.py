@@ -61,8 +61,27 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.tabs.addTab(self.tree, 'HDF Tree')
         self.tabs.addTab(self.namespace, 'HdfMap')
         self.string_views = {name: text_view() for name in self.STRING_TABS}
+        # Summary: the config metadata expression, evaluated (by default) or as text to edit
+        self.summary_button = QtWidgets.QPushButton(
+            'Summary', checkable=True, autoExclusive=True,
+            toolTip='The summary of the file, from the metadata expression')
+        self.expression_button = QtWidgets.QPushButton(
+            'Expression', checkable=True, autoExclusive=True,
+            toolTip='The metadata expression from the config, to edit.\n'
+                    'Switch back to Summary to apply the changes.')
+        self.summary_button.setChecked(True)
+        self.summary_button.toggled.connect(self.show_summary)
+        self.expression_edit = text_view()
+        self.expression_edit.setReadOnly(False)
+        self.summary_tab = QtWidgets.QWidget()
+        summary_layout = QtWidgets.QVBoxLayout(self.summary_tab)
+        summary_layout.setContentsMargins(0, 4, 0, 0)
+        summary_layout.addLayout(row(self.summary_button, self.expression_button, None))
+        summary_layout.addWidget(self.string_views['Summary'])
+        summary_layout.addWidget(self.expression_edit)
+        self.expression_edit.setHidden(True)
         for name, view in self.string_views.items():
-            self.tabs.addTab(view, name)
+            self.tabs.addTab(self.summary_tab if name == 'Summary' else view, name)
         # Plot: the data viewer's line plot and detector image, created when the tab is first opened
         self.line = self.image = None
         self.plot_tab = QtWidgets.QWidget()
@@ -159,6 +178,20 @@ class NexusViewer(QtWidgets.QMainWindow):
         with hdfmap.load_hdf(self.filename) as hdf:
             return hdf_map.format_hdf(hdf, self.config.get(C.metadata_string, ''))
 
+    def show_summary(self, summary: bool = True):
+        """Switch the Summary tab between the summary and the expression, applying any edits to the expression"""
+        if summary:
+            expression = self.expression_edit.toPlainText()
+            if expression != self.config.get(C.metadata_string, ''):
+                self.config[C.metadata_string] = expression
+                if 'Summary' in self.loaded:
+                    self._fill_tab('Summary')
+        else:
+            self.expression_edit.setPlainText(self.config.get(C.metadata_string, ''))
+        self.string_views['Summary'].setHidden(not summary)
+        self.expression_edit.setHidden(summary)
+        self.filter_tree(self.search.text())
+
     def load_tab(self):
         """Fill the current tab from the file the first time it is shown, then apply the search"""
         name = self.tabs.tabText(self.tabs.currentIndex())
@@ -238,7 +271,10 @@ class NexusViewer(QtWidgets.QMainWindow):
 
     def current_view(self) -> QtWidgets.QPlainTextEdit | None:
         """The text view of the current tab, or None for the tree tabs"""
-        return self.string_views.get(self.tabs.tabText(self.tabs.currentIndex()))
+        name = self.tabs.tabText(self.tabs.currentIndex())
+        if name == 'Summary' and self.expression_button.isChecked():
+            return self.expression_edit
+        return self.string_views.get(name)
 
     def pattern(self, text: str) -> str:
         """Regular expression for the search text: literal, and with Whole word, no word characters either side"""
