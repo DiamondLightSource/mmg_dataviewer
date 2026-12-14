@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor, QTextDocument
 
 from mmg_toolbox.utils.file_functions import hdfobj_string
 from .style import fit_to_screen
-from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely
+from .common import add_menus, show_window, select_hdf_files, monospace, button, run_safely, NumberedText
 from .config import C, get_config
 from .style import card, row, CURRENT
 
@@ -61,7 +61,8 @@ class NexusViewer(QtWidgets.QMainWindow):
         self.tabs.addTab(self.tree, 'HDF Tree')
         self.tabs.addTab(self.namespace, 'HdfMap')
         self.string_views = {name: text_view() for name in self.STRING_TABS}
-        # Summary: the config metadata expression, evaluated (by default) or as text to edit
+        # Summary: the config metadata expression, evaluated (by default) or as text to edit, with line numbers
+        self.string_views['Summary'] = NumberedText(readOnly=True)
         self.summary_button = QtWidgets.QPushButton(
             'Summary', checkable=True, autoExclusive=True,
             toolTip='The summary of the file, from the metadata expression')
@@ -71,14 +72,13 @@ class NexusViewer(QtWidgets.QMainWindow):
                     'Switch back to Summary to apply the changes.')
         self.summary_button.setChecked(True)
         self.summary_button.toggled.connect(self.show_summary)
-        self.expression_edit = text_view()
-        self.expression_edit.setReadOnly(False)
+        self.expression_edit = NumberedText()
         self.summary_tab = QtWidgets.QWidget()
         summary_layout = QtWidgets.QVBoxLayout(self.summary_tab)
-        summary_layout.setContentsMargins(0, 4, 0, 0)
-        summary_layout.addLayout(row(self.summary_button, self.expression_button, None))
+        summary_layout.setContentsMargins(0, 0, 0, 4)
         summary_layout.addWidget(self.string_views['Summary'])
         summary_layout.addWidget(self.expression_edit)
+        summary_layout.addLayout(row(self.summary_button, self.expression_button, None))
         self.expression_edit.setHidden(True)
         for name, view in self.string_views.items():
             self.tabs.addTab(self.summary_tab if name == 'Summary' else view, name)

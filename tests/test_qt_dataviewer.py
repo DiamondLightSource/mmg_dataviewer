@@ -284,6 +284,15 @@ def test_nexus_viewer_summary(app, experiment, config):
     text = summary.toPlainText()
     assert 'i16-1001.nxs' in text and 'cmd = scan x 0 1' in text
     assert viewer.summary_button.isChecked() and viewer.expression_edit.isHidden()  # summary by default
+    # buttons below the text, and line numbers beside it that widen for more lines
+    layout = viewer.summary_tab.layout()
+    assert layout.indexOf(summary) < layout.indexOf(viewer.expression_edit) < layout.count() - 1
+    assert layout.itemAt(layout.count() - 1).layout().indexOf(viewer.summary_button) == 0
+    assert summary.viewportMargins().left() == summary.number_width() > 0
+    viewer.expression_edit.setPlainText('\n'.join(f'line {n}' for n in range(120)))
+    assert viewer.expression_edit.number_width() > summary.number_width()
+    assert viewer.expression_edit.viewportMargins().left() == viewer.expression_edit.number_width()
+    assert not summary.numbers.grab().isNull()  # paints the numbers
     # Expression shows the config expression, to edit; Summary applies the edit
     viewer.expression_button.setChecked(True)
     assert summary.isHidden() and not viewer.expression_edit.isHidden()
