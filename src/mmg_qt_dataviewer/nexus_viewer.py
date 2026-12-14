@@ -27,12 +27,13 @@ def text_view() -> QtWidgets.QPlainTextEdit:
 
 class NexusViewer(QtWidgets.QMainWindow):
     """
-    Tree, NeXus, HdfMap, text and plot views of a file, with search and expression evaluation.
+    Tree, HdfMap, summary, NeXus, text and plot views of a file, with search and expression evaluation.
     Each tab reads the file only when it is first opened, and the NexusMap is only made when needed.
     The Plot tab also creates its plots (and imports matplotlib) only when first opened.
     """
 
     STRING_TABS = {  # tab name: function of the viewer returning the text
+        'Summary': lambda v: v.summary(),
         'NeXus': lambda v: v.hdf_map().info_nexus(),
         'Tree String': lambda v: hdfmap.hdf_tree_string(v.filename),
         'NeXus2SRS': lambda v: _nexus2srs(v.hdf_map()),
@@ -151,6 +152,12 @@ class NexusViewer(QtWidgets.QMainWindow):
         if self.map is None:
             self.map = hdfmap.create_nexus_map(self.filename)
         return self.map
+
+    def summary(self) -> str:
+        """The scan summary from the config metadata expression, as in the data viewer's Details tab"""
+        hdf_map = self.hdf_map()
+        with hdfmap.load_hdf(self.filename) as hdf:
+            return hdf_map.format_hdf(hdf, self.config.get(C.metadata_string, ''))
 
     def load_tab(self):
         """Fill the current tab from the file the first time it is shown, then apply the search"""

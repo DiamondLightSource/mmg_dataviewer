@@ -221,7 +221,7 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     assert not any(view.toPlainText() for view in viewer.string_views.values())
     viewer.tabs.setCurrentIndex(1)  # HdfMap
     assert viewer.namespace.topLevelItemCount() > 0 and viewer.map is not None
-    viewer.tabs.setCurrentIndex(2)  # NeXus string view
+    viewer.tabs.setCurrentWidget(viewer.string_views['NeXus'])
     assert viewer.string_views['NeXus'].toPlainText()
     assert not viewer.string_views['Tree String'].toPlainText()
     assert viewer.loaded == {'HDF Tree', 'HdfMap', 'NeXus'}
@@ -238,7 +238,7 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     hidden = [viewer.namespace.topLevelItem(i).isHidden() for i in range(viewer.namespace.topLevelItemCount())]
     assert any(hidden) and not all(hidden)
     # in the text tabs the search highlights every match and moves to the first
-    viewer.tabs.setCurrentIndex(3)  # Tree String
+    viewer.tabs.setCurrentWidget(viewer.string_views['Tree String'])
     text = viewer.string_views['Tree String']
     count = text.toPlainText().lower().count('measurement')
     assert count > 1 and len(text.extraSelections()) == count
@@ -270,6 +270,23 @@ def test_nexus_viewer(app, experiment, tmp_path, monkeypatch):
     assert not entry.isHidden() and children['entry_identifier'].isHidden()
     viewer.whole_word.setChecked(False)
     assert not children['entry_identifier'].isHidden()
+    viewer.close()
+
+
+def test_nexus_viewer_summary(app, experiment, config):
+    """The Summary tab shows the config metadata expression, as in the data viewer's Details tab"""
+    from mmg_qt_dataviewer.nexus_viewer import NexusViewer
+    from mmg_qt_dataviewer.config import C
+    viewer = NexusViewer(os.path.join(experiment, 'i16-1001.nxs'), config)
+    summary = viewer.string_views['Summary']
+    assert 'Summary' not in viewer.loaded and not summary.toPlainText()
+    viewer.tabs.setCurrentWidget(summary)
+    text = summary.toPlainText()
+    assert 'i16-1001.nxs' in text and 'cmd = scan x 0 1' in text
+    # a new file shows its own summary, using the current expression
+    config[C.metadata_string] = 'file: {filename}'
+    viewer.load_file(os.path.join(experiment, 'i16-1002.nxs'))
+    assert summary.toPlainText().startswith('file: ') and 'i16-1002.nxs' in summary.toPlainText()
     viewer.close()
 
 
