@@ -52,6 +52,7 @@ QPushButton:pressed, QPushButton:checked, QToolButton:checked {{ background: {ho
 QPushButton[primary="true"] {{ background: {accent}; color: {accent_text}; border-color: {accent}; font-weight: 600; }}
 QPushButton[primary="true"]:hover {{ background: {accent}; border-color: {text}; }}
 QToolButton::menu-indicator {{ image: none; }}
+QFileDialog QToolButton {{ padding: 1px; }}
 QToolBar {{ background: {base}; border: none; spacing: 0px; }}
 QToolBar QToolButton {{ border: none; padding: 3px; background: {base}; }}
 QToolBar QToolButton:hover {{ background: {hover}; }}
