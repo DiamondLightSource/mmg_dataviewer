@@ -303,6 +303,26 @@ def test_about_shows_version(app):
     assert f"version {mmg_qt_dataviewer.__version__}" in about_text()
 
 
+def test_file_dialog_buttons(app, tmp_path):
+    """The Qt file dialog's back/forward/parent/new folder/view buttons have a fixed size, so the
+    stylesheet's button padding must not leave them too small to draw their icons"""
+    from PySide6.QtGui import QIcon
+    dialog = QtWidgets.QFileDialog(None, 'Select folder', str(tmp_path))
+    dialog.setOption(QtWidgets.QFileDialog.Option.DontUseNativeDialog)
+    dialog.setFileMode(QtWidgets.QFileDialog.FileMode.Directory)
+    dialog.show()
+    app.processEvents()
+    buttons = [b for b in dialog.findChildren(QtWidgets.QToolButton) if b.isVisible() and not b.icon().isNull()]
+    assert len(buttons) >= 5, [b.objectName() for b in buttons]
+    for b in buttons:
+        with_icon = b.grab().toImage()
+        icon = b.icon()
+        b.setIcon(QIcon())
+        assert with_icon != b.grab().toImage(), f"{b.objectName()} draws no icon"
+        b.setIcon(icon)
+    dialog.close()
+
+
 def test_other_windows(app, experiment, config):
     from mmg_qt_dataviewer.file_browser import FileBrowser
     from mmg_qt_dataviewer.multi_scan import MultiScanAnalysis
